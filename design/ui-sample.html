@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banana Splitz — UI sample</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;1,6..96,400&family=Jost:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0c0a08;
+    --bg-2: #13100d;
+    --ink: #ebe3d3;
+    --ink-2: rgba(235, 227, 211, 0.62);
+    --ink-3: rgba(235, 227, 211, 0.34);
+    --line: rgba(235, 227, 211, 0.18);
+    --line-strong: rgba(235, 227, 211, 0.42);
+    --amber: #e9b66b;
+    --serif: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
+    --sans: "Jost", "Futura", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); color: var(--ink); }
+  body { font-family: var(--sans); font-weight: 300; -webkit-font-smoothing: antialiased; }
+
+  .label {
+    font-family: var(--sans); font-weight: 400; font-size: 11px;
+    letter-spacing: 0.28em; text-transform: uppercase; color: var(--ink-2);
+  }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    position: relative; min-height: 100vh; padding: 36px 56px 44px;
+    display: flex; flex-direction: column; overflow: hidden;
+    background:
+      radial-gradient(ellipse 34% 30% at 84% 26%, rgba(233, 182, 107, 0.22), transparent 70%),
+      radial-gradient(ellipse 60% 50% at 80% 40%, rgba(233, 182, 107, 0.05), transparent 70%),
+      var(--bg);
+  }
+  nav { display: flex; align-items: center; gap: 44px; }
+  nav .brand { color: var(--ink); }
+  nav .divider { width: 1px; height: 14px; background: var(--line-strong); }
+  nav a { color: var(--ink-2); text-decoration: none; transition: color .2s; }
+  nav a:hover, nav a.active { color: var(--ink); }
+  nav .status { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .meter { display: flex; align-items: flex-end; gap: 2px; height: 10px; }
+  .meter i { display: block; width: 2px; background: var(--ink); animation: meter 1.4s ease-in-out infinite; }
+  .meter i:nth-child(1) { height: 40%; animation-delay: -.3s; }
+  .meter i:nth-child(2) { height: 100%; animation-delay: -.7s; }
+  .meter i:nth-child(3) { height: 65%; animation-delay: -.1s; }
+  @keyframes meter { 50% { transform: scaleY(.45); } }
+  .meter i { transform-origin: bottom; }
+
+  .title-row { flex: 1; display: flex; align-items: center; gap: 48px; margin-top: 24px; }
+  h1 {
+    font-family: var(--serif); font-weight: 500; font-optical-sizing: auto;
+    font-size: clamp(72px, 13.5vw, 210px); line-height: 0.84;
+    letter-spacing: -0.02em; text-transform: uppercase; color: var(--ink);
+  }
+  .tagline {
+    font-family: var(--serif); font-weight: 400; font-size: clamp(22px, 2.3vw, 34px);
+    line-height: 1.2; color: var(--ink); align-self: center; margin-top: 8vh;
+  }
+  .tagline em { color: var(--ink-2); }
+
+  .wave-wrap { position: relative; height: 96px; margin: 28px 0 40px; }
+  .wave-wrap canvas { width: 100%; height: 100%; display: block; }
+
+  .footer-row { display: flex; align-items: center; gap: 28px; }
+  .session { font-family: var(--serif); font-size: 22px; white-space: nowrap; }
+  .rule { flex: 1; height: 1px; background: var(--line); max-width: 52%; }
+  .footer-row .spacer { flex: 1; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 36px;
+    padding: 20px 30px; border: 1px solid var(--line-strong); background: transparent;
+    color: var(--ink); font-family: var(--sans); font-size: 12px; font-weight: 400;
+    letter-spacing: 0.34em; text-transform: uppercase; cursor: pointer;
+    transition: border-color .25s, background .25s;
+  }
+  .btn:hover { border-color: var(--ink); background: rgba(235, 227, 211, 0.04); }
+  .btn .arrow { letter-spacing: 0; font-size: 16px; transition: transform .25s; }
+  .btn:hover .arrow { transform: translateX(4px); }
+
+  /* ---------- Stems view ---------- */
+  .stems { padding: 96px 56px 120px; border-top: 1px solid var(--line); background: var(--bg); }
+  .stems-head { display: flex; align-items: flex-end; gap: 32px; margin-bottom: 48px; }
+  .stems-head h2 { font-family: var(--serif); font-weight: 400; font-size: 54px; line-height: 1; }
+  .stems-head h2 em { color: var(--ink-2); }
+  .stems-head .meta { margin-left: auto; text-align: right; display: grid; gap: 8px; }
+
+  .transport { display: flex; align-items: center; gap: 24px; padding: 18px 0; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line); }
+  .play {
+    width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong);
+    background: transparent; color: var(--ink); cursor: pointer; display: grid; place-items: center;
+    transition: border-color .2s;
+  }
+  .play:hover { border-color: var(--ink); }
+  .play svg { width: 12px; height: 12px; fill: currentColor; }
+  .time { font-family: var(--serif); font-size: 20px; font-variant-numeric: tabular-nums; }
+  .time span { color: var(--ink-3); }
+  .transport .spacer { flex: 1; }
+  .transport .link { color: var(--ink-2); text-decoration: none; }
+  .transport .link:hover { color: var(--ink); }
+
+  .stem { display: grid; grid-template-columns: 150px 1fr 88px; align-items: center; gap: 28px; height: 78px; border-bottom: 1px solid var(--line); }
+  .stem .name { display: flex; align-items: baseline; gap: 14px; }
+  .stem .num { font-family: var(--serif); font-style: italic; color: var(--ink-3); font-size: 15px; }
+  .stem canvas { width: 100%; height: 50px; display: block; cursor: pointer; }
+  .stem .ctl { display: flex; gap: 8px; justify-content: flex-end; }
+  .tog {
+    width: 34px; height: 28px; border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+    font-family: var(--sans); font-size: 11px; letter-spacing: 0.1em; cursor: pointer; transition: all .2s;
+  }
+  .tog:hover { border-color: var(--line-strong); color: var(--ink); }
+  .tog.on { border-color: var(--amber); color: var(--amber); }
+  .stem.muted canvas { opacity: .25; }
+  .stem.muted .label { color: var(--ink-3); }
+
+  .note { margin-top: 40px; display: flex; justify-content: space-between; }
+  .label { white-space: nowrap; }
+
+  @media (max-width: 760px) {
+    .hero, .stems { padding-left: 22px; padding-right: 22px; }
+    nav { gap: 18px; flex-wrap: wrap; }
+    nav .divider, nav .status { display: none; }
+    .title-row { flex-direction: column; align-items: flex-start; gap: 20px; }
+    .tagline { margin-top: 0; }
+    .rule { display: none; }
+    .stems-head { flex-direction: column; align-items: flex-start; }
+    .stems-head .meta { margin-left: 0; text-align: left; }
+    .stem { grid-template-columns: 82px 1fr 76px; gap: 12px; }
+    .stem .num { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<section class="hero">
+  <nav>
+    <span class="label brand">Banana Splitz</span>
+    <span class="divider"></span>
+    <a class="label active" href="#">New split</a>
+    <a class="label" href="#">Library</a>
+    <a class="label" href="#">About</a>
+    <span class="status label">GPU ready <span class="meter"><i></i><i></i><i></i></span></span>
+  </nav>
+
+  <div class="title-row">
+    <h1>Banana<br>Splitz</h1>
+    <p class="tagline">One song.<br><em>Six voices.</em></p>
+  </div>
+
+  <div class="wave-wrap"><canvas id="hero-wave"></canvas></div>
+
+  <div class="footer-row">
+    <span class="session">Split 07</span>
+    <span class="rule"></span>
+    <span class="spacer"></span>
+    <button class="btn">Drop a song <span class="arrow">&rarr;</span></button>
+  </div>
+</section>
+
+<section class="stems">
+  <div class="stems-head">
+    <h2>Stay <em>— six stems</em></h2>
+    <div class="meta">
+      <span class="label">BS-Roformer · 44.1 kHz</span>
+      <span class="label">Separated in 1 min 52 s</span>
+    </div>
+  </div>
+
+  <div class="transport">
+    <button class="play" id="play" aria-label="Play">
+      <svg viewBox="0 0 12 12" id="play-icon"><path d="M2 1l9 5-9 5z"/></svg>
+    </button>
+    <span class="time"><b id="now" style="font-weight:400">0:00</b> <span>/ 2:21</span></span>
+    <span class="spacer"></span>
+    <a class="label link" href="#">Download all &darr;</a>
+  </div>
+
+  <div id="stem-list"></div>
+
+  <div class="note">
+    <span class="label">M mute · S solo · click a wave to seek</span>
+    <span class="label">Saved to library</span>
+  </div>
+</section>
+
+<script>
+  const DURATION = 141;
+  const INK = "235, 227, 211";
+  const AMBER = "233, 182, 107";
+  let t = 0, playing = false, last = 0;
+
+  function rng(seed) {
+    return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  }
+
+  function makeEnvelope(n, seed, shape) {
+    const r = rng(seed);
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = i / n;
+      out[i] = Math.max(0.02, Math.min(1, shape(x, r) * (0.55 + r() * 0.45)));
+    }
+    return out;
+  }
+
+  function sizeCanvas(c) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth, h = c.clientHeight;
+    c.width = w * dpr; c.height = h * dpr;
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h };
+  }
+
+  function drawWave(c, env, progress, opts = {}) {
+    const { ctx, w, h } = sizeCanvas(c);
+    const step = opts.step || 3;
+    const mid = h / 2;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = `rgba(${INK}, 0.22)`;
+    ctx.fillRect(0, Math.round(mid), w, 1);
+    const bars = Math.floor(w / step);
+    for (let i = 0; i < bars; i++) {
+      const v = env[Math.floor((i / bars) * env.length)];
+      const bh = Math.max(1, v * (h * 0.48));
+      const played = i / bars <= progress;
+      ctx.fillStyle = played ? `rgba(${opts.accent ? AMBER : INK}, 0.95)` : `rgba(${INK}, ${opts.dim ?? 0.38})`;
+      ctx.fillRect(i * step, mid - bh, 1, bh * 2);
+    }
+    if (progress > 0 && progress < 1) {
+      ctx.fillStyle = `rgba(${INK}, 0.9)`;
+      ctx.fillRect(Math.round(progress * w), 0, 1, h);
+    }
+  }
+
+  const heroEnv = makeEnvelope(900, 7, (x, r) => {
+    const burst = Math.exp(-Math.pow((x - 0.24) / 0.035, 2));
+    const small = 0.12 * Math.exp(-Math.pow((x - 0.62) / 0.06, 2)) + 0.08 * Math.exp(-Math.pow((x - 0.81) / 0.03, 2));
+    return 0.05 + burst * (0.6 + r() * 0.4) + small + r() * 0.04;
+  });
+
+  const heroCanvas = document.getElementById("hero-wave");
+
+  const stems = [
+    ["Vocals", 11, (x, r) => (x > 0.08 ? 0.35 + 0.5 * Math.abs(Math.sin(x * 22)) : 0.03)],
+    ["Drums", 23, (x, r) => (r() > 0.7 ? 0.9 : 0.25 + r() * 0.2)],
+    ["Bass", 37, (x, r) => 0.35 + 0.25 * Math.sin(x * 40) ** 2],
+    ["Guitar", 41, (x, r) => (x > 0.3 && x < 0.85 ? 0.45 + 0.3 * Math.sin(x * 15) ** 2 : 0.08)],
+    ["Keys", 53, (x, r) => 0.2 + 0.3 * Math.sin(x * 6) ** 2],
+    ["Other", 67, (x, r) => 0.1 + 0.15 * r()],
+  ];
+
+  const list = document.getElementById("stem-list");
+  const rows = stems.map(([name, seed, shape], i) => {
+    const row = document.createElement("div");
+    row.className = "stem";
+    row.innerHTML = `
+      <div class="name"><span class="num">0${i + 1}</span><span class="label">${name}</span></div>
+      <canvas></canvas>
+      <div class="ctl"><button class="tog" data-k="m">M</button><button class="tog" data-k="s">S</button></div>`;
+    list.appendChild(row);
+    const env = makeEnvelope(700, seed, shape);
+    const canvas = row.querySelector("canvas");
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      t = ((e.clientX - rect.left) / rect.width) * DURATION;
+      render();
+    });
+    return { row, env, canvas, mute: false, solo: false };
+  });
+
+  rows.forEach((s) => {
+    s.row.querySelectorAll(".tog").forEach((b) => b.addEventListener("click", () => {
+      if (b.dataset.k === "m") s.mute = !s.mute; else s.solo = !s.solo;
+      b.classList.toggle("on");
+      updateMutes(); render();
+    }));
+  });
+
+  function updateMutes() {
+    const anySolo = rows.some((s) => s.solo);
+    rows.forEach((s) => s.row.classList.toggle("muted", s.mute || (anySolo && !s.solo)));
+  }
+
+  function fmt(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+
+  function render() {
+    const p = t / DURATION;
+    drawWave(heroCanvas, heroEnv, 0, { step: 3, dim: 0.75 });
+    rows.forEach((s) => drawWave(s.canvas, s.env, p, { step: 3, accent: s.solo }));
+    document.getElementById("now").textContent = fmt(t);
+  }
+
+  document.getElementById("play").addEventListener("click", () => {
+    playing = !playing;
+    document.getElementById("play-icon").innerHTML = playing
+      ? '<path d="M2 1h3v10H2zM7 1h3v10H7z"/>'
+      : '<path d="M2 1l9 5-9 5z"/>';
+    last = performance.now();
+    if (playing) requestAnimationFrame(tick);
+  });
+
+  function tick(now) {
+    if (!playing) return;
+    t += (now - last) / 1000; last = now;
+    if (t >= DURATION) { t = 0; }
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener("resize", render);
+  document.fonts.ready.then(render);
+  render();
+</script>
+</body>
+</html>

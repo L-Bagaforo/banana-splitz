@@ -1,0 +1,17 @@
+# Separation settings read by separate.py for every job.
+# To switch models, change `model` and save. The next job picks it up.
+#   "BS-Roformer-SW.ckpt"  best quality, about 0.7x song length on a GTX 1660 Super
+#   "htdemucs_6s.yaml"     older and much faster, with lower quality
+model = "BS-Roformer-SW.ckpt"
+model_dir = "models"              # relative to worker/
+
+[roformer]                        # used when model is BS-Roformer-SW.ckpt
+chunk_size = 256
+oom_retry_chunk_size = 128        # used once if CUDA runs out of memory
+overlap = 2
+
+[demucs]                          # used when model is htdemucs_6s.yaml
+segment = 7                       # seconds; htdemucs caps this at about 7.8
+oom_retry_segment = 4             # used once if CUDA runs out of memory
+shifts = 1
+overlap = 0.25

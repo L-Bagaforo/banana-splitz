@@ -1,0 +1,41 @@
+# Banana Splitz
+
+A personal, localhost-only app that splits a song into six stems: vocals, drums, bass, guitar, keys and other.
+Everything runs on your own PC. It uses the BS-Roformer-SW model through
+[audio-separator](https://github.com/nomadkaraoke/python-audio-separator) and runs on an NVIDIA GPU.
+
+## Setup
+
+You need Windows with an NVIDIA GPU (6 GB VRAM is enough), Node 22 or newer, pnpm, [uv](https://docs.astral.sh/uv/),
+and ffmpeg and ffprobe on your PATH.
+
+1. `pnpm install`
+2. `pnpm setup:worker` creates the Python 3.11 environment with CUDA PyTorch and downloads the models
+   (BS-Roformer-SW plus the htdemucs_6s fallback, about 400 MB).
+3. `pnpm dev` starts the API (http://127.0.0.1:8787) and the web page together. Open **http://127.0.0.1:5173**.
+   At startup the API checks ffmpeg, ffprobe, CUDA and the model files, and tells you exactly what is missing.
+4. `pnpm test` runs the tests. They use a fake separator, so no GPU is needed.
+
+## How it works
+
+- The page (`apps/web`: Vite, React, Tailwind, shadcn/ui, TanStack Query) lets you drop a song anywhere on it or pick one
+  with **Drop a song**. It polls the job list every 1.5 s while something is queued or running. Each finished song opens
+  into six rows, each with a player for the MP3 preview and a **WAV ↓** download.
+  Vite proxies `/jobs` and `/health` to the API, so the browser only talks to one address.
+- `POST /jobs` takes one file (mp3, wav, flac, m4a or ogg, up to 150 MB and 10 minutes) and returns the job.
+  `GET /jobs` lists all jobs and `GET /jobs/:id` returns one.
+- Jobs run one at a time. The worker (`worker/separate.py`) reports progress as JSON lines on stdout.
+- When a job is done, `GET /jobs/:id/stems/{stem}.mp3` serves a 192 kbps preview and `GET /jobs/:id/stems/{stem}.wav`
+  downloads the WAV.
+- Everything lives in `data/jobs/{id}/` as plain files: `job.json`, the original upload, `input.wav`, `stems/`,
+  `previews/` and `worker.log`.
+- If the API restarts while jobs are queued or running, those jobs are marked as failed. Finished jobs stay.
+
+## Switching the model
+
+Open `worker/config.toml`, change `model` and save. The next job uses the new model; you don't need to restart anything.
+
+- `model = "BS-Roformer-SW.ckpt"`: best quality. A 4–5 minute song takes about 3 minutes on a GTX 1660 Super.
+- `model = "htdemucs_6s.yaml"`: the older model. It's much faster (about 20 s) but more watery.
+
+Separation always uses full precision (fp32). Half precision can give NaN or silent output on GTX 16-series cards.

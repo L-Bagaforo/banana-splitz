@@ -1,0 +1,89 @@
+import { z } from "zod";
+
+// ---- Stems ---------------------------------------------------------------
+
+export const STEMS = ["vocals", "drums", "bass", "guitar", "keys", "other"] as const;
+export const StemNameSchema = z.enum(STEMS);
+export type StemName = z.infer<typeof StemNameSchema>;
+
+export const STEM_LABELS: Record<StemName, string> = {
+  vocals: "Vocals",
+  drums: "Drums",
+  bass: "Bass",
+  guitar: "Guitar",
+  keys: "Keys",
+  other: "Other",
+};
+
+// ---- Upload rules (shared so the web page can pre-check) -----------------
+
+export const ALLOWED_EXTENSIONS = ["mp3", "wav", "flac", "m4a", "ogg"] as const;
+export const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
+export const MAX_DURATION_SEC = 10 * 60;
+
+// ---- Jobs ----------------------------------------------------------------
+
+export const JobStatusSchema = z.enum(["queued", "running", "done", "failed"]);
+export type JobStatus = z.infer<typeof JobStatusSchema>;
+
+export const JobSchema = z.object({
+  id: z.uuid(),
+  /** The uploaded file's name. Display text only; never used in a path. */
+  originalName: z.string(),
+  status: JobStatusSchema,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  durationSec: z.number().nonnegative(),
+  /** Worker stage while running, e.g. "separating" or "previews". */
+  stage: z.string().nullable(),
+  /** Separation progress 0..1, null when unknown (stage-only progress). */
+  progress: z.number().min(0).max(1).nullable(),
+  error: z.string().nullable(),
+  /** Stems available for playback and download (set when done). */
+  stems: z.array(StemNameSchema),
+  model: z.string().nullable(),
+  /** Wall-clock separation time in seconds (set when done). */
+  processingSec: z.number().nonnegative().nullable(),
+});
+export type Job = z.infer<typeof JobSchema>;
+
+export const JobListSchema = z.array(JobSchema);
+
+export const ApiErrorSchema = z.object({ error: z.string() });
+export type ApiError = z.infer<typeof ApiErrorSchema>;
+
+// ---- Worker protocol (worker/separate.py stdout, one JSON object per line)
+
+const StemStatsSchema = z.object({
+  finite: z.boolean(),
+  rms_db: z.number().nullable(),
+  peak: z.number().nullable(),
+});
+
+export const WorkerEventSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("stage"),
+    stage: z.string(),
+    settings: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.object({ type: z.literal("progress"), value: z.number().min(0).max(1) }),
+  z.object({
+    type: z.literal("done"),
+    stems: z.partialRecord(StemNameSchema, z.string()),
+    stats: z.partialRecord(StemNameSchema, StemStatsSchema).optional(),
+    seconds: z.number(),
+    settings: z.record(z.string(), z.unknown()).optional(),
+    device: z.string().optional(),
+    peak_vram_mb: z.number().optional(),
+    peak_vram_reserved_mb: z.number().optional(),
+  }),
+  z.object({ type: z.literal("error"), message: z.string() }),
+  z.object({
+    type: z.literal("check"),
+    ok: z.boolean(),
+    problems: z.array(z.string()),
+    device: z.string().nullable().optional(),
+    model: z.string().nullable().optional(),
+  }),
+]);
+export type WorkerEvent = z.infer<typeof WorkerEventSchema>;

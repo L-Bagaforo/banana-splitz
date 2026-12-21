@@ -1,0 +1,194 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { JobSchema, STEMS } from "@banana/shared";
+import { beforeAll, describe, expect, it } from "vitest";
+import { INTERRUPTED_MESSAGE } from "../src/jobs.ts";
+import { FakeSeparator, jobFixture, makeContext, makeTempDir, makeWav, upload, uploadFile, waitForStatus } from "./helpers.ts";
+
+let fixtures: string;
+let shortWav: string;
+let longWav: string;
+
+beforeAll(async () => {
+  fixtures = await makeTempDir("banana-fixtures-");
+  shortWav = await makeWav(path.join(fixtures, "short.wav"), 1);
+  longWav = await makeWav(path.join(fixtures, "long.wav"), 4);
+});
+
+describe("POST /jobs and processing", () => {
+  it("takes a song from upload to six playable, downloadable stems", async () => {
+    const ctx = await makeContext();
+    const res = await uploadFile(ctx.app, shortWav, "My Song.wav");
+    expect(res.status).toBe(201);
+    const created = JobSchema.parse(await res.json());
+    expect(created).toMatchObject({ status: "queued", originalName: "My Song.wav" });
+    expect(created.durationSec).toBeCloseTo(1, 1);
+
+    // Uploaded name is display text only: the folder holds server-chosen names.
+    const files = (await fs.readdir(ctx.paths.dir(created.id))).sort();
+    expect(files).toEqual(expect.arrayContaining(["input.wav", "job.json", "original.wav"]));
+
+    const done = await waitForStatus(ctx, created.id, ["done", "failed"]);
+    expect(done.error).toBeNull();
+    expect(done).toMatchObject({ status: "done", stems: [...STEMS], model: "fake-model", progress: 1 });
+
+    const listed = await (await ctx.app.request("/jobs")).json();
+    expect(listed[0].id).toBe(created.id);
+
+    for (const stem of STEMS) {
+      const mp3 = await ctx.app.request(`/jobs/${created.id}/stems/${stem}.mp3`);
+      expect(mp3.status).toBe(200);
+      expect(mp3.headers.get("content-type")).toBe("audio/mpeg");
+      expect((await mp3.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+
+      const wav = await ctx.app.request(`/jobs/${created.id}/stems/${stem}.wav`);
+      expect(wav.status).toBe(200);
+      expect(wav.headers.get("content-type")).toBe("audio/wav");
+      expect(wav.headers.get("content-disposition")).toContain("attachment");
+      expect(Buffer.from(await wav.arrayBuffer()).subarray(0, 4).toString()).toBe("RIFF");
+    }
+
+    const keys = await ctx.app.request(`/jobs/${created.id}/stems/keys.wav`);
+    expect(keys.headers.get("content-disposition")).toContain('filename="My Song - Keys.wav"');
+  });
+
+  it("supports byte ranges so the player can seek", async () => {
+    const ctx = await makeContext();
+    const { id } = await (await uploadFile(ctx.app, shortWav)).json();
+    await waitForStatus(ctx, id, ["done"]);
+    const res = await ctx.app.request(`/jobs/${id}/stems/vocals.mp3`, { headers: { Range: "bytes=0-99" } });
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toMatch(/^bytes 0-99\/\d+$/);
+    expect((await res.arrayBuffer()).byteLength).toBe(100);
+  });
+
+  it("runs two songs added together one after the other", async () => {
+    const separator = new FakeSeparator({ delayMs: 200 });
+    const ctx = await makeContext({ separator });
+    const [a, b] = await Promise.all([uploadFile(ctx.app, shortWav, "a.wav"), uploadFile(ctx.app, shortWav, "b.wav")]);
+    const jobA = await a.json();
+    const jobB = await b.json();
+    await waitForStatus(ctx, jobA.id, ["done"]);
+    await waitForStatus(ctx, jobB.id, ["done"]);
+    expect(separator.calls).toHaveLength(2);
+    expect(separator.maxActive).toBe(1);
+  });
+
+  it("shows progress while running", async () => {
+    const ctx = await makeContext({ separator: new FakeSeparator({ delayMs: 400 }) });
+    const { id } = await (await uploadFile(ctx.app, shortWav)).json();
+    const running = await waitForStatus(ctx, id, ["running"]);
+    expect(running.stage).not.toBeNull();
+    await waitForStatus(ctx, id, ["done"]);
+  });
+
+  it("records a worker failure with its message", async () => {
+    const ctx = await makeContext({ separator: new FakeSeparator({ failWith: "CUDA is not available to PyTorch." }) });
+    const { id } = await (await uploadFile(ctx.app, shortWav)).json();
+    const failed = await waitForStatus(ctx, id, ["failed"]);
+    expect(failed.error).toBe("CUDA is not available to PyTorch.");
+    expect((await ctx.app.request(`/jobs/${id}/stems/vocals.mp3`)).status).toBe(404);
+  });
+
+  it("fails the job when the worker leaves out a stem", async () => {
+    const ctx = await makeContext({ separator: new FakeSeparator({ onlyStems: ["vocals", "drums"] }) });
+    const { id } = await (await uploadFile(ctx.app, shortWav)).json();
+    const failed = await waitForStatus(ctx, id, ["failed"]);
+    expect(failed.error).toContain("bass");
+  });
+});
+
+describe("upload errors", () => {
+  async function expectRejected(res: Response, status: number, text: RegExp, ctx: Awaited<ReturnType<typeof makeContext>>) {
+    expect(res.status).toBe(status);
+    const body = await res.json();
+    expect(body.error).toMatch(text);
+    // Nothing is left behind and no job is listed.
+    expect(ctx.jobs.list()).toHaveLength(0);
+    expect(await fs.readdir(ctx.paths.jobsRoot)).toHaveLength(0);
+  }
+
+  it("rejects a file that isn't audio", async () => {
+    const ctx = await makeContext();
+    const res = await upload(ctx.app, new TextEncoder().encode("definitely not audio ".repeat(100)), "notes.mp3");
+    await expectRejected(res, 400, /isn't audio/, ctx);
+  });
+
+  it("rejects a file over the size limit", async () => {
+    const ctx = await makeContext({ limits: { maxUploadBytes: 64 * 1024 } });
+    const res = await upload(ctx.app, new Uint8Array(200 * 1024), "big.wav");
+    await expectRejected(res, 413, /larger than/, ctx);
+  });
+
+  it("rejects a song that is too long", async () => {
+    const ctx = await makeContext({ limits: { maxDurationSec: 2 } });
+    const res = await uploadFile(ctx.app, longWav, "long.wav");
+    await expectRejected(res, 400, /0:04 long\. The limit is 0:02/, ctx);
+  });
+
+  it("rejects unsupported file types", async () => {
+    const ctx = await makeContext();
+    const res = await uploadFile(ctx.app, shortWav, "song.exe");
+    await expectRejected(res, 415, /Unsupported file type/, ctx);
+  });
+
+  it("rejects a request without a file", async () => {
+    const ctx = await makeContext();
+    const res = await ctx.app.request("/jobs", { method: "POST", body: new FormData() });
+    expect(res.status).toBe(400);
+  });
+
+  it("never uses the uploaded filename in a path", async () => {
+    const ctx = await makeContext();
+    const res = await uploadFile(ctx.app, shortWav, "..\\..\\evil/../../x.wav");
+    expect(res.status).toBe(201);
+    const job = await res.json();
+    expect(job.originalName).toBe("x.wav");
+    expect(await fs.readdir(ctx.paths.jobsRoot)).toEqual([job.id]);
+    await waitForStatus(ctx, job.id, ["done"]);
+  });
+});
+
+describe("serving rules", () => {
+  it("only serves known stems of known, finished jobs", async () => {
+    const ctx = await makeContext();
+    const { id } = await (await uploadFile(ctx.app, shortWav)).json();
+    await waitForStatus(ctx, id, ["done"]);
+
+    const cases = [
+      `/jobs/${crypto.randomUUID()}/stems/vocals.mp3`, // unknown job
+      `/jobs/${id}/stems/piano.mp3`, // unknown stem
+      `/jobs/${id}/stems/vocals.flac`, // unknown kind
+      `/jobs/${id}/stems/job.json`,
+      `/jobs/${id}/stems/..%2Fjob.json`,
+      `/jobs/..%2F..%2Fpackage.json/stems/vocals.mp3`,
+      `/jobs/not-a-uuid`,
+    ];
+    for (const url of cases) {
+      expect((await ctx.app.request(url)).status, url).toBe(404);
+    }
+  });
+});
+
+describe("restart", () => {
+  it("keeps finished jobs and marks interrupted ones as failed", async () => {
+    const dataDir = await makeTempDir();
+    const first = await makeContext({ dataDir });
+    const { id: doneId } = await (await uploadFile(first.app, shortWav)).json();
+    await waitForStatus(first, doneId, ["done"]);
+    const stuckRunning = jobFixture({ status: "running", stage: "separating", progress: 0.4 });
+    const stuckQueued = jobFixture({ status: "queued" });
+    await first.store.create(stuckRunning);
+    await first.store.create(stuckQueued);
+
+    // "Restart": a new store and service over the same data folder.
+    const second = await makeContext({ dataDir });
+    expect(await second.jobs.failInterruptedJobs()).toBe(2);
+
+    expect(second.store.get(doneId)?.status).toBe("done");
+    expect((await second.app.request(`/jobs/${doneId}/stems/drums.mp3`)).status).toBe(200);
+    for (const id of [stuckRunning.id, stuckQueued.id]) {
+      expect(second.store.get(id)).toMatchObject({ status: "failed", error: INTERRUPTED_MESSAGE });
+    }
+  });
+});

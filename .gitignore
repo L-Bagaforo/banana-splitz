@@ -1,0 +1,9 @@
+node_modules/
+data/
+worker/models/
+.venv/
+dist/
+*.log
+.env
+__pycache__/
+*.pyc

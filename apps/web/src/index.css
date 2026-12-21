@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bodoni-moda/opsz.css";
+@import "@fontsource-variable/bodoni-moda/opsz-italic.css";
+@import "@fontsource-variable/jost/index.css";
+
+/* "Late-night listening room": near-black warm brown, warm cream, one amber accent.
+   Secondary text is cream at ~62%, hints at ~55% (35% is too faint at 11px). */
+@theme {
+  --color-bg: #0c0a08;
+  --color-ink: #ebe3d3;
+  --color-amber: #e9b66b;
+  --font-serif: "Bodoni Moda Variable", "Didot", "Bodoni 72", Georgia, serif;
+  --font-sans: "Jost Variable", "Futura", "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+  }
+  body {
+    font-family: var(--font-sans);
+    font-weight: 300;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 1px solid var(--color-amber);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-amber) 35%, transparent);
+  }
+}
+
+@utility label {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+}
+
+/* Hairline seek bar for the stem players. */
+@utility seek {
+  appearance: none;
+  background: transparent;
+  height: 20px;
+  cursor: pointer;
+  &::-webkit-slider-runnable-track {
+    height: 1px;
+    background: linear-gradient(to right, var(--color-ink) var(--played, 0%), color-mix(in srgb, var(--color-ink) 25%, transparent) var(--played, 0%));
+  }
+  &::-moz-range-track {
+    height: 1px;
+    background: color-mix(in srgb, var(--color-ink) 25%, transparent);
+  }
+  &::-moz-range-progress {
+    height: 1px;
+    background: var(--color-ink);
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 1px;
+    height: 14px;
+    margin-top: -7px;
+    background: var(--color-ink);
+    border: 0;
+  }
+  &::-moz-range-thumb {
+    width: 1px;
+    height: 14px;
+    background: var(--color-ink);
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+/* The small three-bar level meter in the nav. It only moves while a song is being split. */
+@keyframes meter {
+  50% {
+    transform: scaleY(0.45);
+  }
+}
+.meter i {
+  display: block;
+  width: 2px;
+  background: var(--color-ink);
+  transform-origin: bottom;
+}
+.meter[data-active="true"] i {
+  animation: meter 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .meter[data-active="true"] i {
+    animation: none;
+  }
+}
