@@ -1,15 +1,23 @@
 import type { Job } from "@banana/shared";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { countSongs, formatTime, pad2, songTitle, statusText } from "@/lib/format";
-import { Hairline } from "./Hero";
+import { API_UNREACHABLE, ErrorText } from "./ErrorText";
+import { Hairline } from "./Hairline";
 import { Stems } from "./Stems";
 
-type Props = { jobs: Job[] | undefined; error: Error | null };
+type Props = {
+  jobs: Job[] | undefined;
+  failed: boolean;
+  /** Id of the song to start with open, or null for the newest finished one. */
+  openFirst: string | null;
+  onSeen: (ids: string[]) => void;
+};
 
-export function Library({ jobs, error }: Props) {
+export function Library({ jobs, failed, openFirst, onSeen }: Props) {
   // null = nobody has opened or closed anything yet: show the newest finished song.
-  const [open, setOpen] = useState<Set<string> | null>(null);
+  const [open, setOpen] = useState<Set<string> | null>(openFirst ? new Set([openFirst]) : null);
   const newestDone = jobs?.find((j) => j.status === "done");
   const isOpen = (id: string) => (open ?? new Set(newestDone ? [newestDone.id] : [])).has(id);
   const toggle = (id: string) => {
@@ -19,24 +27,33 @@ export function Library({ jobs, error }: Props) {
     setOpen(next);
   };
 
+  // Songs whose stems or error are on screen here.
+  const seen = jobs?.filter((j) => j.status === "failed" || (j.status === "done" && isOpen(j.id))).map((j) => j.id).join(" ");
+  useEffect(() => {
+    if (seen) onSeen(seen.split(" "));
+  }, [seen, onSeen]);
+
   return (
-    <section id="library" className="border-t border-ink/18 px-[clamp(22px,4vw,56px)] pt-24 pb-32">
+    <section className="px-[clamp(22px,4vw,56px)] pt-24 pb-32">
       <div className="mb-9 flex flex-wrap items-end gap-x-8 gap-y-4">
-        <h2 className="font-serif text-[clamp(36px,4vw,54px)] leading-none font-normal">
+        <h1 className="font-serif text-[clamp(36px,4vw,54px)] leading-none font-normal">
           Library {jobs && <em className="text-ink/62">— {countSongs(jobs.length)}</em>}
-        </h2>
+        </h1>
         <span className="label ml-auto text-ink/62 max-sm:ml-0">One at a time · newest first</span>
       </div>
 
-      {error ? (
-        <p role="alert" className="border-t border-ink/40 pt-7 font-serif text-[26px]">
-          Can’t reach the API. <em className="text-ink/62">Is `pnpm dev` running?</em>
-        </p>
+      {failed ? (
+        <div className="border-t border-ink/40 pt-7">
+          <ErrorText message={API_UNREACHABLE} />
+        </div>
       ) : !jobs ? (
         <p className="label border-t border-ink/40 pt-7 text-ink/55">Loading…</p>
       ) : jobs.length === 0 ? (
         <p className="border-t border-ink/40 pt-7 font-serif text-[26px]">
-          Nothing here yet. <em className="text-ink/62">Drop a song above.</em>
+          Nothing here yet.{" "}
+          <Link href="/split" className="text-ink/62 italic underline decoration-1 underline-offset-4 transition-colors duration-250 hover:text-ink">
+            Drop a song.
+          </Link>
         </p>
       ) : (
         <ol className="border-t border-ink/40">
@@ -67,7 +84,7 @@ function JobRow({ job, number, jobs, open, onToggle }: RowProps) {
         {songTitle(job.originalName)} <em className="text-lg text-ink/62">{formatTime(job.durationSec)}</em>
       </span>
       <span className={`label max-md:col-start-2 ${active ? "text-ink" : "text-ink/62"}`}>{statusText(job, jobs)}</span>
-      <span className="max-md:col-start-2">
+      <span className="min-w-0 wrap-anywhere max-md:col-start-2">
         {job.status === "running" ? (
           <Hairline value={job.progress ?? 0} label={`Progress of ${songTitle(job.originalName)}`} />
         ) : job.status === "queued" ? (

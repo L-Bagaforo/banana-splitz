@@ -18,9 +18,10 @@ and ffmpeg and ffprobe on your PATH.
 
 ## How it works
 
-- The page (`apps/web`: Vite, React, Tailwind, shadcn/ui, TanStack Query) lets you drop a song anywhere on it or pick one
-  with **Drop a song**. It polls the job list every 1.5 s while something is queued or running. Each finished song opens
-  into six rows, each with a player for the MP3 preview and a **WAV ↓** download.
+- The web app (`apps/web`: Vite, React, Tailwind, shadcn/ui, TanStack Query, wouter) has three pages: Home (`/`),
+  Split (`/split`) and Library (`/library`). On Split you drop a song into the drop zone or pick one with
+  **Drop a song**, then follow its progress. The app polls the job list every 1.5 s while something is queued or running.
+  In Library, each finished song opens into six rows, each with a player for the MP3 preview and a **WAV ↓** download.
   Vite proxies `/jobs` and `/health` to the API, so the browser only talks to one address.
 - `POST /jobs` takes one file (mp3, wav, flac, m4a or ogg, up to 150 MB and 10 minutes) and returns the job.
   `GET /jobs` lists all jobs and `GET /jobs/:id` returns one.

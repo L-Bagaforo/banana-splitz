@@ -1,67 +1,96 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect } from "react";
+import { Redirect, useLocation, useSearch } from "wouter";
+import { Fade } from "@/components/Fade";
 import { Hero } from "@/components/Hero";
 import { Library } from "@/components/Library";
 import { Nav } from "@/components/Nav";
+import { Split } from "@/components/Split";
 import { fetchHealth, fetchJobs } from "@/lib/api";
+import { isActive } from "@/lib/split";
+import { useUnseen } from "@/lib/useUnseen";
 import { useUpload } from "@/lib/useUpload";
 
 const GLOW =
   "radial-gradient(ellipse 34% 30% at 86% 18%, rgba(233,182,107,.16), transparent 70%), radial-gradient(ellipse 60% 50% at 80% 32%, rgba(233,182,107,.04), transparent 70%)";
 
 export function App() {
+  const [location] = useLocation();
+  const search = useSearch();
+  const path = location.replace(/(.)\/+$/, "$1");
+
   const jobs = useQuery({
     queryKey: ["jobs"],
     queryFn: fetchJobs,
     // Every 1.5 s while something is queued or running; a slow heartbeat otherwise.
-    refetchInterval: (q) => (q.state.data?.some((j) => j.status === "queued" || j.status === "running") ? 1500 : 5000),
+    refetchInterval: (q) => (q.state.data?.some(isActive) ? 1500 : 5000),
   });
   const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth, refetchInterval: 5000, retry: false });
+  // Held here, above the pages, so an upload carries on when the page changes.
   const upload = useUpload();
-
-  // The whole page is the drop zone; the hero shows the "let go" state.
-  const [dragging, setDragging] = useState(false);
-  const depth = useRef(0);
-  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
-  const busy = upload.state.kind === "uploading" || upload.state.kind === "checking";
+  const { unseen, markSeen } = useUnseen(jobs.data);
+  useBlockStrayDrops();
 
   const list = jobs.data;
+  const jobsFailed = jobs.isError && !list;
   const running = list?.some((j) => j.status === "running") ?? false;
   const apiOnline = health.isError ? false : health.data;
+  const toTop = useCallback(() => window.scrollTo(0, 0), []);
 
   return (
-    <div
-      className="min-h-screen"
-      onDragEnter={(e) => {
-        if (!hasFiles(e) || busy) return;
-        depth.current += 1;
-        setDragging(true);
-      }}
-      onDragLeave={(e) => {
-        if (!hasFiles(e) || busy) return;
-        depth.current = Math.max(0, depth.current - 1);
-        if (depth.current === 0) setDragging(false);
-      }}
-      onDragOver={(e) => {
-        if (hasFiles(e)) e.preventDefault();
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        depth.current = 0;
-        setDragging(false);
-        if (!busy) void upload.start(e.dataTransfer.files);
-      }}
-    >
-      {/* A faint lamp-like amber glow in the top-right corner, behind the nav and hero. */}
-      <div style={{ background: GLOW }}>
-        <header className="px-[clamp(22px,4vw,56px)] pt-9">
-          <Nav apiOnline={apiOnline} busy={running} />
-        </header>
-        <Hero upload={upload.state} dragging={dragging} nextSplit={(list?.length ?? 0) + 1} onPick={(f) => void upload.start(f)} />
-      </div>
+    <div className="relative isolate min-h-screen">
+      {/* A faint lamp-like amber glow in the top-right corner, behind the nav and page. */}
+      <div aria-hidden="true" className="absolute inset-x-0 top-0 -z-10 h-[min(900px,100vh)]" style={{ background: GLOW }} />
+      <header className="px-[clamp(22px,4vw,56px)] pt-9">
+        <Nav path={path} apiOnline={apiOnline} busy={running} />
+      </header>
       <main>
-        <Library jobs={list} error={jobs.isError && !list ? jobs.error : null} />
+        <Fade id={path} onSwap={toTop}>
+          {page()}
+        </Fade>
       </main>
     </div>
   );
+
+  function page() {
+    switch (path) {
+      case "/":
+        return <Hero />;
+      case "/split":
+        return (
+          <Split
+            search={search}
+            jobs={list}
+            jobsFailed={jobsFailed}
+            upload={upload.state}
+            unseen={unseen}
+            onPick={(files) => void upload.start(files)}
+            onDismiss={upload.dismiss}
+            onSeen={markSeen}
+          />
+        );
+      case "/library":
+        return <Library jobs={list} failed={jobsFailed} openFirst={new URLSearchParams(search).get("job")} onSeen={markSeen} />;
+      default:
+        return <Redirect to="/" replace />;
+    }
+  }
+}
+
+/** A file dropped outside the drop zone does nothing; without this the browser would open it. */
+function useBlockStrayDrops() {
+  useEffect(() => {
+    const block = (e: globalThis.DragEvent) => {
+      // The drop zone has already handled its own events.
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    return () => {
+      window.removeEventListener("dragover", block);
+      window.removeEventListener("drop", block);
+    };
+  }, []);
 }

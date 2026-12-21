@@ -76,6 +76,20 @@
   }
 }
 
+/* Pages and stages: the old one fades out, then the new one fades in (components/Fade.tsx). */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.fade {
+  animation: fade-in 125ms ease-out;
+  transition: opacity 125ms ease-in;
+}
+.fade[data-leaving="true"] {
+  opacity: 0;
+}
+
 /* The small three-bar level meter in the nav. It only moves while a song is being split. */
 @keyframes meter {
   50% {
