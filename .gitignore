@@ -7,3 +7,8 @@ dist/
 .env
 __pycache__/
 *.pyc
+.env.*
+!.env.example
+.claude/settings.local.json
+*.tsbuildinfo
+coverage/

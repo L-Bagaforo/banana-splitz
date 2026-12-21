@@ -1,0 +1,42 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Banana Splitz splits a song into six stems on the owner's own PC. It has a single user, runs on localhost only and uses only free software: no auth, no database, no cloud or paid services. Models must fit in 6 GB of VRAM. See `README.md` for setup, the HTTP routes and model switching.
+
+## Commands
+
+- `pnpm dev`: API on 127.0.0.1:8787 and web on 127.0.0.1:5173. The API exits at startup if ffmpeg, ffprobe, CUDA or the model files are missing.
+- `pnpm test` and `pnpm typecheck`: all packages. API tests need ffmpeg and ffprobe on PATH, but no GPU.
+- One package: `pnpm --filter @banana/api test` (or `@banana/web`).
+- One test file: `pnpm --filter @banana/api exec vitest run test/queue.test.ts`; add `-t "name"` for one test.
+- Worker alone, from `worker/`: `uv run separate.py --check`, or `uv run separate.py --input song.wav --output-dir out/` (needs the GPU).
+
+There is no linter and no Python test suite. `BANANA_API_PORT` and `BANANA_DATA_DIR` override the port and the data folder.
+
+## Architecture
+
+Three parts: `apps/web` (React) → `apps/api` (Hono on Node) → `worker/` (Python, one process per job).
+
+**`packages/shared` is the contract.** Its zod schemas define the job shape, the upload limits and the worker's events. Web and API import its TypeScript source directly, so there is no build step. Python can't import it, so these need matching edits on both sides:
+- Stem names: `STEMS` in `packages/shared/src/index.ts` and in `worker/separator_backend.py` (plus the model-label map there).
+- Worker events: `WorkerEventSchema` and the `emit(...)` calls in `worker/separate.py`. The API writes any line that fails the schema to `worker.log` and carries on, so a mismatch is silent.
+- Stage names are plain strings: `ProgressWriter` in `apps/api/src/jobs.ts` decides which stages have a percentage, and `statusText` in `apps/web/src/lib/format.ts` gives each its label (unknown ones show "Starting").
+
+**Job lifecycle** (`apps/api/src/jobs.ts`): the upload is streamed to disk, probed and converted to `input.wav` before `POST /jobs` answers; a rejected upload leaves no folder behind. The job then waits in an in-memory queue that runs one at a time, since there is one GPU. The worker writes the stems, then the API makes the MP3 previews. The queue doesn't survive a restart: `failInterruptedJobs` marks leftover jobs as failed.
+
+**Storage**: `FileJobStore` keeps jobs in memory and writes through to `data/jobs/{id}/job.json`. It reads the disk only at startup, so hand edits need an API restart. Files that no longer match `JobSchema` are skipped with a warning, so a new required field hides existing jobs unless it has a default.
+
+**Test seam**: `JobService` takes a `Separator`. `makeContext` in `apps/api/test/helpers.ts` wires the real app and store to a `FakeSeparator` and a temp data folder.
+
+**Worker**: stdout carries only JSON events; `separate.py` redirects stray prints to stderr, which goes to the job's `worker.log`. On CUDA out-of-memory it retries once with the smaller settings from `config.toml`. `progress_hook.py` patches audio-separator's internal `tqdm`, which is why that package is pinned; recheck the progress bar when upgrading it.
+
+## Conventions
+
+- Build every job file path through `JobPaths` (`apps/api/src/paths.ts`), which validates ids, stems and extensions. The uploaded filename is display text only.
+- Start child processes with an argument array, without a shell.
+- Error messages reach the page as written: throw `UploadError`, `MediaError` or `SeparationFailed` (`SeparationError` in Python) with a plain sentence that says what to do.
+- Keep separation at fp32 (`use_autocast=False`): half precision gives NaN or silence on GTX 16-series cards.
+- Relative imports in the API include the `.ts` extension.
+- The web look comes from `design/ui-sample.html`: near-black background, cream text, one amber accent, Bodoni Moda and Jost, 1px hairlines. Use the theme tokens and the `label` utility in `apps/web/src/index.css`.
+- Mute, solo, a synced mixer and waveforms are planned for a later part; add them only when asked.
