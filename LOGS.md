@@ -6,7 +6,18 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-23 06:02 PHT: Changing the BPM changes the song's speed
+
+- The song and its clicks change speed together, and the pitch stays the same. The range is 50 to 150% of the detected BPM, and the speed is always shown, also at 100%.
+- Clicks always follow the detected beats. The even clicks are gone.
+- All stems play at one rate, and one pitch corrector (Signalsmith Stretch, MIT license, 80 ms blocks) works on their mix. One per stem would be heavier, and the stems could drift apart.
+- Everything is heard 0.1 s after play, seek, mute or solo, also at 100%, so changing the speed never repeats or skips music. At 100% the sound itself is untouched.
+- If the corrector doesn't load, the song plays at its own speed and the BPM can't be changed.
+- The speed isn't saved, and downloads keep the original speed.
+
 ## 2026-12-23 05:23 PHT: The metronome's BPM can be changed
+
+**Status:** Replaced by 2026-12-23 06:02, except for the controls, and that the change isn't saved.
 
 - The BPM is adjusted with − and + buttons, the mouse wheel or by typing, from 30 to 300. It changes only the clicks, never the song's speed.
 - A changed BPM gives even clicks from the last detected downbeat, accented by the song's usual beats per bar. The detected BPM, or the reset button, returns to the real beats.

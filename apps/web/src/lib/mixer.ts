@@ -1,6 +1,7 @@
 import { STEM_LABELS, type Beats, type StemName } from "@banana/shared";
 import { isAudible } from "./audible";
-import { detectedGrid, evenGrid, MAX_BPM, MIN_BPM, type Grid } from "./beatGrid";
+import { bpmRange, detectedGrid, type Grid } from "./beatGrid";
+import { loadPitchCorrector, type PitchCorrector } from "./pitchCorrector";
 import { normalize, readPeaks } from "./wave";
 
 export type MixerStatus = { kind: "loading"; loaded: number } | { kind: "ready" } | { kind: "failed"; message: string };
@@ -9,19 +10,30 @@ export type MixerStatus = { kind: "loading"; loaded: number } | { kind: "ready" 
 const LEAD = 0.02;
 /** Time constant, in seconds, of the short fades that keep starts and stops from clicking. */
 const SMOOTH = 0.003;
-/** Metronome clicks are scheduled this far ahead, in seconds. */
+/** Browsers change a playback rate only at the start of a block of this many samples. */
+const BLOCK = 128;
+/** Metronome clicks are scheduled at most this far ahead, in seconds. */
 const LOOKAHEAD = 0.1;
-/** Seconds between two looks for clicks to schedule. */
+/** Seconds between two looks for clicks to schedule, without a pitch corrector to give the ticks. */
 const CHECK_EVERY = 0.025;
 const CLICK = { pitch: 1000, downbeatPitch: 1600, length: 0.05, volume: 0.5 };
 
-/** One stretch of playback, from a start or a seek until the next pause, seek or end. */
-type Run = { startedAt: number; from: number; voices: { source: AudioBufferSourceNode; fade: GainNode }[] };
+/** From `at` on the audio clock, the song is heard from `from` song seconds, at `rate`. */
+type Leg = { at: number; from: number; rate: number };
 
-type Click = { at: number; source: OscillatorNode; fade: GainNode };
+/**
+ * One stretch of playback, from a start or a seek until the next pause, seek or end.
+ * A new speed adds a leg, so `legs` has at least one, in order; the last ones may still be to come.
+ */
+type Run = { legs: Leg[]; voices: { source: AudioBufferSourceNode; fade: GainNode }[] };
 
 /**
  * Plays the stems of one song together on a single AudioContext clock.
+ *
+ * Every stem plays at the same rate, and one pitch corrector on their mix brings the pitch back. At the song's own
+ * speed the mix skips the corrector, but is delayed by as much, so changing over neither repeats nor skips any music.
+ * What is heard is therefore always `#delay` behind the sources; positions and clicks go by what is heard.
+ *
  * Call `load` once, and `dispose` to stop the sound and free the decoded audio.
  */
 export class Mixer {
@@ -38,12 +50,24 @@ export class Mixer {
   metronome = false;
   /** undefined until `loadBeats` is done, null if the song has none. */
   beats: Beats | null | undefined = undefined;
-  /** The tempo of the clicks if the user changed it; null follows the detected beats. */
+  /** The tempo if the user changed it, which also changes the song's speed; null is the song's own. */
   customBpm: number | null = null;
+  /** Whether the pitch corrector is missing or broke, so the song only plays at its own speed. */
+  speedFailed = false;
 
   readonly stems: readonly StemName[];
   readonly #url: (stem: StemName) => string;
   readonly #ctx: AudioContext;
+  readonly #loadCorrector: (ctx: AudioContext) => Promise<PitchCorrector>;
+  /** undefined until loaded, null if that failed: then the song only plays at its own speed. */
+  #corrector: PitchCorrector | null | undefined = undefined;
+  /** All stems together, before the correction. */
+  readonly #mix: GainNode;
+  /** Volumes of the mix with and without correction. Only one of them is up. */
+  readonly #corrected: GainNode;
+  readonly #plain: GainNode;
+  /** Opens and closes on starts and stops, after the delay, so a pause is heard at once. */
+  readonly #gate: GainNode;
   readonly #buffers = new Map<StemName, AudioBuffer>();
   /** One volume per stem, 1 or 0, that outlives the runs. */
   readonly #volumes = new Map<StemName, GainNode>();
@@ -51,15 +75,18 @@ export class Mixer {
   readonly #clickVolume: GainNode;
   /** Where the clicks go. */
   #grid: Grid = { times: [], accents: new Set() };
-  /** Clicks that are scheduled or sounding. */
-  readonly #clicks = new Set<Click>();
-  /** When the last click before a tempo change sounded, on the audio clock; -Infinity if none did in this run. */
-  #heardAt = -Infinity;
-  /** When the clicks were last started, on the audio clock. */
-  #clicksFrom = 0;
+  /**
+   * The volumes of two tones that always sound; a click opens one for a moment. Chrome skips a moment of the pitch
+   * corrector now and then when a source ends or nodes are connected, so nothing that repeats during playback does that.
+   */
+  readonly #tone: GainNode;
+  readonly #downbeatTone: GainNode;
+  /** When the clicks that may still be cancelled start, ascending. */
+  #scheduled: number[] = [];
   /** Index in the grid of the next click to schedule. */
   #nextBeat = 0;
-  /** A silent sound whose end is the cue to schedule more clicks. */
+  #clicking = false;
+  /** Without a pitch corrector: a silent sound whose end is the cue to schedule more clicks. */
   #cue: ConstantSourceNode | null = null;
   readonly #silence: GainNode;
   readonly #listeners = new Set<() => void>();
@@ -72,21 +99,47 @@ export class Mixer {
   #frame = 0;
 
   // The previews are 44.1 kHz, so decoding at that rate avoids resampling them into something larger.
-  constructor(stems: readonly StemName[], url: (stem: StemName) => string, ctx = new AudioContext({ sampleRate: 44100 })) {
+  constructor(
+    stems: readonly StemName[],
+    url: (stem: StemName) => string,
+    ctx = new AudioContext({ sampleRate: 44100 }),
+    loadCorrector: (ctx: AudioContext) => Promise<PitchCorrector> = loadPitchCorrector,
+  ) {
     this.stems = stems;
     this.#url = url;
     this.#ctx = ctx;
+    this.#loadCorrector = loadCorrector;
     for (const stem of stems) {
       const volume = ctx.createGain();
-      volume.connect(ctx.destination);
       this.#volumes.set(stem, volume);
     }
     this.#clickVolume = ctx.createGain();
     this.#clickVolume.gain.value = CLICK.volume;
     this.#clickVolume.connect(ctx.destination);
+    const tone = (pitch: number) => {
+      const source = ctx.createOscillator();
+      const volume = ctx.createGain();
+      source.frequency.value = pitch;
+      volume.gain.value = 0;
+      source.connect(volume).connect(this.#clickVolume);
+      source.start();
+      return volume;
+    };
+    this.#tone = tone(CLICK.pitch);
+    this.#downbeatTone = tone(CLICK.downbeatPitch);
     this.#silence = ctx.createGain();
     this.#silence.gain.value = 0;
     this.#silence.connect(ctx.destination);
+    this.#gate = ctx.createGain();
+    this.#gate.gain.value = 0;
+    this.#gate.connect(ctx.destination);
+    this.#plain = ctx.createGain();
+    this.#plain.connect(this.#gate);
+    this.#corrected = ctx.createGain();
+    this.#corrected.gain.value = 0;
+    this.#corrected.connect(this.#gate);
+    this.#mix = ctx.createGain();
+    for (const volume of this.#volumes.values()) volume.connect(this.#mix);
   }
 
   /** `listener` runs after every change, and on every animation frame while playing. */
@@ -103,7 +156,20 @@ export class Mixer {
   get #clock(): number {
     const run = this.#run;
     if (!run) return this.#offset;
-    return Math.min(this.duration, run.from + Math.max(0, this.#ctx.currentTime - run.startedAt));
+    const now = this.#ctx.currentTime;
+    const leg = run.legs.findLast((l) => l.at <= now) ?? run.legs[0]!;
+    return Math.min(this.duration, leg.from + Math.max(0, now - leg.at) * leg.rate);
+  }
+
+  /** When `position` is heard, on the audio clock. */
+  #timeOf(position: number, { legs }: Run): number {
+    const leg = legs.findLast((l) => l.from <= position) ?? legs[0]!;
+    return leg.at + (position - leg.from) / leg.rate;
+  }
+
+  /** Seconds from a stem's sound being played to it being heard. */
+  get #delay(): number {
+    return this.#corrector?.delay ?? 0;
   }
 
   /** Fetches and decodes the stems that aren't loaded yet, so it also serves as "try again". */
@@ -113,8 +179,9 @@ export class Mixer {
     this.#notify();
 
     const failed: StemName[] = [];
-    await Promise.all(
-      this.stems
+    await Promise.all([
+      this.#prepareCorrector(),
+      ...this.stems
         .filter((stem) => !this.#buffers.has(stem))
         .map(async (stem) => {
           try {
@@ -129,7 +196,7 @@ export class Mixer {
             failed.push(stem);
           }
         }),
-    );
+    ]);
     if (signal.aborted) return;
 
     if (failed.length > 0) {
@@ -143,13 +210,43 @@ export class Mixer {
     this.#notify();
   }
 
+  /** Connects the mix to the output, through the corrector if it loads. */
+  async #prepareCorrector(): Promise<void> {
+    if (this.#corrector !== undefined) return;
+    const { signal } = this.#abort;
+    const corrector = await this.#loadCorrector(this.#ctx).catch((error: unknown) => {
+      // Closing the song also stops the loading.
+      if (!signal.aborted) console.warn("The pitch corrector didn't load, so the speed can't be changed.", error);
+      return null;
+    });
+    if (signal.aborted) return;
+    if (corrector) {
+      const delay = this.#ctx.createDelay();
+      delay.delayTime.value = corrector.delay;
+      this.#mix.connect(delay).connect(this.#plain);
+      this.#mix.connect(corrector.node).connect(this.#corrected);
+      corrector.onTick(() => this.#clicking && this.#scheduleClicks());
+      corrector.onError(() => {
+        this.setBpm(null);
+        this.speedFailed = true;
+        if (this.#clicking) this.#scheduleClicks();
+        this.#notify();
+      });
+    } else {
+      this.#mix.connect(this.#plain);
+      this.speedFailed = true;
+    }
+    this.#corrector = corrector;
+    this.#notify();
+  }
+
   /** Separate from `load`, so slow or missing beats never hold up the stems. */
   async loadBeats(fetchBeats: (signal: AbortSignal) => Promise<Beats | null>): Promise<void> {
     const { signal } = this.#abort;
     const beats = await fetchBeats(signal).catch(() => null);
     if (signal.aborted) return;
     this.beats = beats;
-    this.#layGrid();
+    if (beats) this.#grid = detectedGrid(beats);
     this.#notify();
   }
 
@@ -222,21 +319,59 @@ export class Mixer {
     return Math.round(this.beats?.bpm ?? 0);
   }
 
-  /** The tempo of the clicks, as shown; 0 without beats. */
+  /** The tempo of the song as it plays, as shown; 0 without beats. */
   get bpm(): number {
     return this.customBpm ?? this.detectedBpm;
   }
 
-  /** Changes the tempo of the clicks, never the song's speed. `null` or the detected tempo follows the detected beats. */
+  /** How fast the song plays; 1 is its own speed. From the exact detected tempo, not the rounded one that is shown. */
+  get rate(): number {
+    return this.customBpm === null || !this.beats ? 1 : this.customBpm / this.beats.bpm;
+  }
+
+  /** The lowest and highest BPM that `setBpm` takes. */
+  get minBpm(): number {
+    return bpmRange(this.beats?.bpm ?? 0).min;
+  }
+  get maxBpm(): number {
+    return bpmRange(this.beats?.bpm ?? 0).max;
+  }
+
+  get canSetBpm(): boolean {
+    return !!this.beats && !!this.#corrector && !this.speedFailed;
+  }
+
+  /** Changes the speed of the song and its clicks, never the pitch. `null` or the detected tempo is the song's own speed. */
   setBpm(bpm: number | null): void {
-    if (!this.beats) return;
-    const wanted = bpm === null ? null : Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(bpm)));
+    if (!this.canSetBpm) return;
+    const wanted = bpm === null ? null : Math.max(this.minBpm, Math.min(this.maxBpm, Math.round(bpm)));
     const custom = wanted === this.detectedBpm ? null : wanted;
     if (custom === this.customBpm) return;
     this.customBpm = custom;
-    this.#layGrid();
-    this.#retimeClicks();
+    this.#changeRate();
     this.#notify();
+  }
+
+  /** Plays on at the new rate without a restart. The clicks need nothing: none is scheduled as far ahead as this is heard. */
+  #changeRate(): void {
+    const { rate } = this;
+    const { sampleRate } = this.#ctx;
+    const block = Math.ceil(((this.#ctx.currentTime + LEAD) * sampleRate) / BLOCK);
+    const at = (block * BLOCK) / sampleRate;
+    const heardAt = at + this.#delay;
+
+    const run = this.#run;
+    if (run) {
+      // Half a sample early, so rounding can't push the change into the next block. Such errors would add up.
+      for (const { source } of run.voices) source.playbackRate.setValueAtTime(rate, at - 0.5 / sampleRate);
+      const last = run.legs.at(-1)!;
+      const now = this.#ctx.currentTime;
+      const current = Math.max(0, run.legs.findLastIndex((l) => l.at <= now));
+      run.legs = [...run.legs.slice(current), { at: heardAt, from: last.from + (heardAt - last.at) * last.rate, rate }];
+    }
+    this.#corrector!.setRate(rate, at);
+    this.#plain.gain.setTargetAtTime(rate === 1 ? 1 : 0, heardAt, SMOOTH);
+    this.#corrected.gain.setTargetAtTime(rate === 1 ? 0 : 1, heardAt, SMOOTH);
   }
 
   isAudible(stem: StemName): boolean {
@@ -265,23 +400,24 @@ export class Mixer {
 
   #start(): void {
     const at = this.#ctx.currentTime + LEAD;
-    const run: Run = { startedAt: at, from: this.#offset, voices: [] };
+    const { rate } = this;
+    const heardAt = at + this.#delay;
+    const run: Run = { legs: [{ at: heardAt, from: this.#offset, rate }], voices: [] };
     let longest: AudioBufferSourceNode | null = null;
     for (const [stem, buffer] of this.#buffers) {
       const source = this.#ctx.createBufferSource();
       const fade = this.#ctx.createGain();
       source.buffer = buffer;
-      fade.gain.value = 0;
-      fade.gain.setTargetAtTime(1, at, SMOOTH);
+      source.playbackRate.value = rate;
       source.connect(fade).connect(this.#volumes.get(stem)!);
       source.start(at, this.#offset);
       run.voices.push({ source, fade });
       if (buffer.duration === this.duration) longest = source;
     }
     // Also fires after `stop`, but by then this is no longer the current run.
-    if (longest) longest.onended = () => this.#run === run && this.#end();
+    if (longest) longest.onended = () => this.#run === run && this.#endAfterDelay(run);
+    this.#gate.gain.setTargetAtTime(1, heardAt, SMOOTH);
     this.#run = run;
-    this.#layGrid();
     this.#startClicks();
   }
 
@@ -293,6 +429,8 @@ export class Mixer {
     this.#run = null;
     this.#stopClicks();
     const now = this.#ctx.currentTime;
+    this.#gate.gain.cancelScheduledValues(now);
+    this.#gate.gain.setTargetAtTime(0, now, SMOOTH);
     for (const { source, fade } of run.voices) {
       fade.gain.cancelScheduledValues(now);
       fade.gain.setTargetAtTime(0, now, SMOOTH);
@@ -303,15 +441,12 @@ export class Mixer {
   /** Clicks from the next beat on, if the song is playing and the metronome is on. */
   #startClicks(): void {
     if (!this.#run || !this.beats || !this.metronome) return;
-    this.#heardAt = -Infinity;
-    this.#clicksFrom = Math.max(this.#ctx.currentTime, this.#run.startedAt);
     this.#nextBeat = this.#indexFrom(this.#clock);
+    this.#clicking = true;
+    // Stopping may have closed it.
+    this.#clickVolume.gain.cancelScheduledValues(this.#ctx.currentTime);
+    this.#clickVolume.gain.setValueAtTime(CLICK.volume, this.#ctx.currentTime);
     this.#scheduleClicks();
-  }
-
-  #layGrid(): void {
-    if (!this.beats) return;
-    this.#grid = this.customBpm === null ? detectedGrid(this.beats) : evenGrid(this.beats, this.customBpm, this.#clock, this.duration);
   }
 
   /** Index in the grid of the first click at or after `position`. */
@@ -320,102 +455,75 @@ export class Mixer {
     return i === -1 ? this.#grid.times.length : i;
   }
 
-  /** Moves on to a new grid while clicking, at most half a click early or late, so no click is doubled or lost. */
-  #retimeClicks(): void {
-    const run = this.#run;
-    if (!run || !this.metronome) return;
-    const now = this.#ctx.currentTime;
-    for (const click of this.#clicks) {
-      // One that is sounding, or about to, plays to its end.
-      if (click.at < now + LEAD) {
-        this.#heardAt = Math.max(this.#heardAt, click.at);
-      } else {
-        click.source.stop(now);
-        click.fade.disconnect();
-        this.#clicks.delete(click);
-      }
-    }
-
-    const { times, accents } = this.#grid;
-    const gap = 60 / this.bpm;
-    const earliest = this.#heardAt + gap / 2;
-    const at = (i: number) => run.startedAt + times[i]! - run.from;
-    this.#nextBeat = this.#indexFrom(this.#clock);
-    // A faster tempo can move a click that was about to sound to just before now. Play that one at once.
-    const passed = this.#nextBeat - 1;
-    if (passed >= 0 && at(passed) >= Math.max(earliest, this.#clicksFrom) && now - at(passed) < gap / 4) {
-      this.#click(now, accents.has(times[passed]!));
-    }
-    while (this.#nextBeat < times.length && at(this.#nextBeat) < earliest) this.#nextBeat++;
-    this.#scheduleClicks();
-  }
-
   /**
-   * Schedules the clicks of the next moment on the stems' clock, then sets a cue to do it again.
-   * The cue is a sound because browsers slow down timers in background tabs, but not the audio clock.
+   * Schedules the clicks of the next moment on the stems' clock. The ticks of the pitch corrector do it again;
+   * without one, a silent sound does. Not a timer, because browsers slow those down in background tabs.
    */
   #scheduleClicks(): void {
     const run = this.#run;
     if (!run) return;
     const { times, accents } = this.#grid;
     const now = this.#ctx.currentTime;
+    this.#scheduled = this.#scheduled.filter((at) => at >= now);
+    // No further than a change of speed takes to be heard, so a scheduled click is never in the wrong place.
+    const until = now + Math.min(LOOKAHEAD, this.#delay || LOOKAHEAD);
     for (; this.#nextBeat < times.length; this.#nextBeat++) {
       const beat = times[this.#nextBeat]!;
-      const at = run.startedAt + beat - run.from;
-      if (at > now + LOOKAHEAD || beat >= this.duration) break;
+      const at = this.#timeOf(beat, run);
+      if (at > until || beat >= this.duration) break;
       // A beat that has already passed, after the page froze for a moment, is left out rather than played late.
       if (at >= now) this.#click(at, accents.has(beat));
     }
 
+    if (this.#corrector && !this.speedFailed) return;
+    const cue = this.#after(CHECK_EVERY, () => this.#cue === cue && this.#scheduleClicks());
+    this.#cue = cue;
+  }
+
+  /** Calls back when a silent sound of this many seconds ends. */
+  #after(seconds: number, callback: () => void): ConstantSourceNode {
+    const now = this.#ctx.currentTime;
     const cue = this.#ctx.createConstantSource();
     cue.connect(this.#silence);
     cue.onended = () => {
       cue.disconnect();
-      if (this.#cue === cue) this.#scheduleClicks();
+      callback();
     };
     cue.start(now);
-    cue.stop(now + CHECK_EVERY);
-    this.#cue = cue;
+    cue.stop(now + seconds);
+    return cue;
   }
 
   #click(at: number, downbeat: boolean): void {
-    const source = this.#ctx.createOscillator();
-    const fade = this.#ctx.createGain();
-    const click: Click = { at, source, fade };
-    source.frequency.value = downbeat ? CLICK.downbeatPitch : CLICK.pitch;
-    fade.gain.value = 0;
-    fade.gain.setValueAtTime(0, at);
-    fade.gain.linearRampToValueAtTime(1, at + 0.001);
-    fade.gain.exponentialRampToValueAtTime(0.001, at + CLICK.length);
-    source.connect(fade).connect(this.#clickVolume);
-    source.onended = () => {
-      fade.disconnect();
-      if (this.#clicks.delete(click)) this.#heardAt = Math.max(this.#heardAt, at);
-    };
-    source.start(at);
-    source.stop(at + CLICK.length);
-    this.#clicks.add(click);
+    const { gain } = downbeat ? this.#downbeatTone : this.#tone;
+    gain.setValueAtTime(0, at);
+    gain.linearRampToValueAtTime(1, at + 0.001);
+    gain.exponentialRampToValueAtTime(0.001, at + CLICK.length);
+    gain.setValueAtTime(0, at + CLICK.length);
+    this.#scheduled.push(at);
   }
 
   /** Cancels the clicks still to come, and fades out one that is sounding. */
   #stopClicks(): void {
+    if (!this.#clicking) return;
+    this.#clicking = false;
     this.#cue = null;
     const now = this.#ctx.currentTime;
-    for (const { at, source, fade } of this.#clicks) {
-      if (at >= now) {
-        source.stop(now);
-        fade.disconnect();
-      } else {
-        fade.gain.cancelScheduledValues(now);
-        fade.gain.setTargetAtTime(0, now, SMOOTH);
-        source.stop(now + LEAD);
-      }
-    }
-    this.#clicks.clear();
+    const next = this.#scheduled.find((at) => at >= now);
+    if (next !== undefined) for (const { gain } of [this.#tone, this.#downbeatTone]) gain.cancelScheduledValues(next);
+    this.#scheduled = [];
+    this.#clickVolume.gain.setTargetAtTime(0, now, SMOOTH);
+  }
+
+  /** The sources have ended, but their last moment is still on its way through the delay. */
+  #endAfterDelay(run: Run): void {
+    if (this.#delay === 0) this.#end();
+    else this.#after(this.#delay, () => this.#run === run && this.#end());
   }
 
   #end(): void {
     this.#run = null;
+    this.#gate.gain.setTargetAtTime(0, this.#ctx.currentTime, SMOOTH);
     this.#stopClicks();
     this.#offset = this.duration;
     this.playing = false;

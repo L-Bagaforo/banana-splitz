@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { MAX_BPM, MIN_BPM } from "@/lib/beatGrid";
 import type { Mixer } from "@/lib/mixer";
 import { useMixerValue } from "@/lib/useMixer";
 import { cn } from "@/lib/utils";
@@ -9,20 +8,28 @@ import { FillToggle } from "./StemToggle";
 const quiet = "cursor-pointer text-ink/62 transition-colors duration-250 hover:text-ink disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none";
 const icon = "fill-none stroke-current stroke-[1.25]";
 
-/** The metronome button, with the tempo of its clicks. On phones it has its own line, so opening the controls moves nothing. */
+/** The metronome button, with the tempo of the song, which also sets its speed. On phones it has its own line, so opening the controls moves nothing. */
 export function Metronome({ mixer }: { mixer: Mixer }) {
   const beats = useMixerValue(mixer, (m) => m.beats);
   const on = useMixerValue(mixer, (m) => m.metronome);
-  const [open, setOpen] = useState(false);
+  const canSetBpm = useMixerValue(mixer, (m) => m.canSetBpm);
+  const speedFailed = useMixerValue(mixer, (m) => m.speedFailed);
+  const [opened, setOpen] = useState(false);
+  const open = opened && canSetBpm;
   const controls = useId();
   return (
     <div className="ml-auto flex items-center max-sm:w-full max-sm:justify-end">
+      {beats && speedFailed && (
+        <span role="status" className="label mr-2 text-ink/62">
+          Can’t change speed. Reload to retry.
+        </span>
+      )}
       <button
         type="button"
         aria-label="Adjust the BPM"
         aria-expanded={open}
         aria-controls={controls}
-        disabled={!beats}
+        disabled={!canSetBpm}
         className={cn(quiet, "grid h-9 w-7 place-items-center")}
         onClick={() => setOpen(!open)}
       >
@@ -92,10 +99,12 @@ function StepButton({ label, onStep, children }: { label: string; onStep: () => 
   );
 }
 
-/** The BPM: scroll over it, type in it, or use the up and down keys. Amber with a reset button once changed. */
+/** The speed and the BPM: scroll over the BPM, type in it, or use the up and down keys. Amber with a reset button once changed. */
 function Tempo({ mixer }: { mixer: Mixer }) {
   const bpm = useMixerValue(mixer, (m) => m.bpm);
   const changed = useMixerValue(mixer, (m) => m.customBpm !== null);
+  const percent = useMixerValue(mixer, (m) => Math.round(m.rate * 100));
+  const enabled = useMixerValue(mixer, (m) => m.canSetBpm);
   /** What is being typed, or null while the field isn't in use. */
   const [draft, setDraft] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -128,17 +137,20 @@ function Tempo({ mixer }: { mixer: Mixer }) {
 
   return (
     <>
-      <label ref={area} className="label ml-2 flex h-9 cursor-text items-center text-ink/62 transition-colors duration-250 hover:text-ink motion-reduce:transition-none">
+      <span className={cn("label ml-2 w-10 text-right tabular-nums transition-colors duration-250 motion-reduce:transition-none", changed ? "text-amber" : "text-ink/62")}>{percent}%</span>
+      <label ref={area} className="label flex h-9 cursor-text items-center text-ink/62 transition-colors duration-250 hover:text-ink motion-reduce:transition-none">
         <input
           ref={field}
           type="text"
           inputMode="numeric"
           autoComplete="off"
           role="spinbutton"
-          aria-label="Metronome BPM"
+          aria-label="Song BPM"
+          disabled={!enabled}
           aria-valuenow={bpm}
-          aria-valuemin={MIN_BPM}
-          aria-valuemax={MAX_BPM}
+          aria-valuetext={`${bpm}, ${percent}% speed`}
+          aria-valuemin={mixer.minBpm}
+          aria-valuemax={mixer.maxBpm}
           value={draft ?? bpm}
           className={cn(
             "label h-6 w-10 border-b border-transparent text-right tabular-nums transition-colors duration-250 focus:border-ink/40 motion-reduce:transition-none",
