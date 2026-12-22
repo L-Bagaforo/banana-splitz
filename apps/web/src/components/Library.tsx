@@ -1,5 +1,5 @@
 import type { Job } from "@banana/shared";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { countSongs, pad2, songDetail, songTitle, statusText } from "@/lib/format";
@@ -16,19 +16,27 @@ type Props = {
 };
 
 export function Library({ jobs, failed, openFirst, onSeen }: Props) {
-  // null = nobody has opened or closed anything yet: show the newest finished song.
-  const [open, setOpen] = useState<Set<string> | null>(openFirst ? new Set([openFirst]) : null);
+  // One song is open at a time, since its decoded stems take a lot of memory.
+  // undefined = nothing opened or closed yet: open the newest finished song, then stay on it.
+  const [open, setOpen] = useState<string | null | undefined>(openFirst ?? undefined);
   const newestDone = jobs?.find((j) => j.status === "done");
-  const isOpen = (id: string) => (open ?? new Set(newestDone ? [newestDone.id] : [])).has(id);
-  const toggle = (id: string) => {
-    const next = new Set(open ?? (newestDone ? [newestDone.id] : []));
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setOpen(next);
+  if (open === undefined && newestDone) setOpen(newestDone.id);
+
+  // Closing a panel above the clicked button would pull that button off the screen, so scroll along with it.
+  const clicked = useRef<{ button: HTMLElement; top: number } | null>(null);
+  const toggle = (id: string, button: HTMLElement) => {
+    clicked.current = { button, top: button.getBoundingClientRect().top };
+    setOpen(id === open ? null : id);
   };
+  useLayoutEffect(() => {
+    if (!clicked.current) return;
+    const { button, top } = clicked.current;
+    clicked.current = null;
+    window.scrollBy(0, button.getBoundingClientRect().top - top);
+  }, [open]);
 
   // Songs whose stems or error are on screen here.
-  const seen = jobs?.filter((j) => j.status === "failed" || (j.status === "done" && isOpen(j.id))).map((j) => j.id).join(" ");
+  const seen = jobs?.filter((j) => j.status === "failed" || (j.status === "done" && j.id === open)).map((j) => j.id).join(" ");
   useEffect(() => {
     if (seen) onSeen(seen.split(" "));
   }, [seen, onSeen]);
@@ -60,8 +68,8 @@ export function Library({ jobs, failed, openFirst, onSeen }: Props) {
           <ol>
             {jobs.map((job, i) => (
               <Fragment key={job.id}>
-                <JobRow job={job} number={jobs.length - i} jobs={jobs} open={isOpen(job.id)} onToggle={() => toggle(job.id)} />
-                {job.status === "done" && isOpen(job.id) && (
+                <JobRow job={job} number={jobs.length - i} jobs={jobs} open={job.id === open} onToggle={(button) => toggle(job.id, button)} />
+                {job.status === "done" && job.id === open && (
                   <li className="list-none">
                     <Stems job={job} />
                   </li>
@@ -75,7 +83,7 @@ export function Library({ jobs, failed, openFirst, onSeen }: Props) {
   );
 }
 
-type RowProps = { job: Job; number: number; jobs: Job[]; open: boolean; onToggle: () => void };
+type RowProps = { job: Job; number: number; jobs: Job[]; open: boolean; onToggle: (button: HTMLElement) => void };
 
 function JobRow({ job, number, jobs, open, onToggle }: RowProps) {
   const title = songTitle(job.originalName);
@@ -92,7 +100,7 @@ function JobRow({ job, number, jobs, open, onToggle }: RowProps) {
         <em className="mt-1 block text-lg text-ink/62">{songDetail(job)}</em>
       </span>
       {done ? (
-        <Button variant="quiet" size="sm" onClick={onToggle} aria-expanded={open}>
+        <Button variant="quiet" size="sm" onClick={(e) => onToggle(e.currentTarget)} aria-expanded={open}>
           {open ? "Close ↑" : "Open ↓"}
         </Button>
       ) : (
