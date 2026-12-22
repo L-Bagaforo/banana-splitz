@@ -90,7 +90,7 @@
   opacity: 0;
 }
 
-/* The small three-bar level meter in the nav. It only moves while a song is being split. */
+/* The small three-bar level meter in the nav: slow while idle, fast while a song is being split. */
 @keyframes meter {
   50% {
     transform: scaleY(0.45);
@@ -101,12 +101,13 @@
   width: 2px;
   background: var(--color-ink);
   transform-origin: bottom;
+  animation: meter 3.6s ease-in-out infinite;
 }
-.meter[data-active="true"] i {
-  animation: meter 1.4s ease-in-out infinite;
+.meter[data-busy="true"] i {
+  animation-duration: 0.9s;
 }
 @media (prefers-reduced-motion: reduce) {
-  .meter[data-active="true"] i {
+  .meter i {
     animation: none;
   }
 }

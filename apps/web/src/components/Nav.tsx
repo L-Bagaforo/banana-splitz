@@ -28,7 +28,7 @@ export function Nav({ path, apiOnline, busy }: Props) {
       <span className="ml-auto flex items-center gap-2.5 text-ink/62" role="status">
         {status}
         {apiOnline !== false && (
-          <span className="meter flex h-2.5 items-end gap-0.5" data-active={busy} aria-hidden="true">
+          <span className="meter flex h-2.5 items-end gap-0.5" data-busy={busy} aria-hidden="true">
             <i style={{ height: "40%", animationDelay: "-.3s" }} />
             <i style={{ height: "100%", animationDelay: "-.7s" }} />
             <i style={{ height: "65%", animationDelay: "-.1s" }} />
