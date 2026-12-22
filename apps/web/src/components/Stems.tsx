@@ -1,9 +1,11 @@
 import { STEM_LABELS, type Job, type StemName } from "@banana/shared";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { stemUrl } from "@/lib/api";
 import { formatSpan, formatTime, modelName, pad2, songTitle } from "@/lib/format";
 import type { Mixer } from "@/lib/mixer";
 import { useMixer, useMixerValue } from "@/lib/useMixer";
+import { cn } from "@/lib/utils";
 import { ErrorText } from "./ErrorText";
 import { StemToggle } from "./StemToggle";
 import { Waveform } from "./Waveform";
@@ -92,21 +94,44 @@ function StemRow({ mixer, jobId, stem, number }: { mixer: Mixer; jobId: string; 
         <StemToggle letter="M" label={`Mute ${label}`} on={muted} onToggle={() => mixer.toggleMute(stem)} />
         <StemToggle letter="S" label={`Solo ${label}`} on={soloed} onToggle={() => mixer.toggleSolo(stem)} />
       </span>
-      <a
-        href={stemUrl(jobId, stem, "wav")}
-        download
-        aria-label={`Download ${label} as WAV`}
-        title="Download WAV"
-        className="group grid size-9 place-items-center text-ink/62 transition-colors duration-250 hover:text-ink focus-visible:text-ink"
-      >
-        <svg
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-          className="size-4 fill-none stroke-current stroke-[2.5] transition-transform duration-250 motion-safe:group-hover:translate-y-0.5 motion-safe:group-focus-visible:translate-y-0.5"
-        >
-          <path d="M8 1.5v12M2.5 8.5 8 14l5.5-5.5" />
-        </svg>
-      </a>
+      <DownloadButton href={stemUrl(jobId, stem, "wav")} label={label} />
     </li>
+  );
+}
+
+/** How long the check mark stays after a click, in ms. */
+const CONFIRM = 1400;
+
+/** Downloads a stem's WAV. A click swaps the arrow for a check mark for a moment. */
+function DownloadButton({ href, label }: { href: string; label: string }) {
+  const [clicked, setClicked] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const icon = "col-start-1 row-start-1 size-4 fill-none stroke-current stroke-[2.5] transition-[translate,scale,opacity] duration-250 ease-out motion-reduce:transition-none";
+  return (
+    <a
+      href={href}
+      download
+      aria-label={`Download ${label} as WAV`}
+      title="Download WAV"
+      className="group grid size-9 place-content-center text-ink/62 transition-colors duration-250 hover:text-ink focus-visible:text-ink"
+      onClick={() => {
+        setClicked(true);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setClicked(false), CONFIRM);
+      }}
+    >
+      <svg
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        className={cn(icon, clicked ? "translate-y-2 opacity-0" : "motion-safe:group-hover:translate-y-0.5 motion-safe:group-focus-visible:translate-y-0.5")}
+      >
+        <path d="M8 1.5v12M2.5 8.5 8 14l5.5-5.5" />
+      </svg>
+      <svg viewBox="0 0 16 16" aria-hidden="true" className={cn(icon, "text-amber", clicked ? "scale-100" : "scale-0 opacity-0")}>
+        <path d="M2 8.5 6.5 13 14 4" />
+      </svg>
+    </a>
   );
 }
