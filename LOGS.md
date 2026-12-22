@@ -6,6 +6,10 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-23 04:30 PHT: A second model refines the guitar
+
+After BS-Roformer-SW, becruily's small guitar model runs on guitar, keys and other together, and replaces only the guitar stem. It sounded less watery in a listening test. It adds about 1 minute per song at overlap 2. If it fails, the first guitar is kept. The `[guitar]` section of `worker/config.toml` turns it off.
+
 ## 2026-12-22 14:04 PHT: Amber waveforms and a red for mute
 
 - Every stem waveform is amber. Soloing no longer changes its color, and stems you can't hear are dimmed.
@@ -69,6 +73,8 @@ Overlap 2 and 4 sounded almost the same in a listening test, so the faster one i
 - A dedicated vocals model waits until the new model has been judged on its own: one change at a time.
 
 ## 2026-12-22 01:54 PHT: BS-Roformer-SW is the main model
+
+**Status:** Still the main model. Since 2026-12-23 04:30, a second model refines its guitar.
 
 It replaces `htdemucs_6s`, whose vocals and guitar sounded watery or metallic. It fits in 6 GB of VRAM at full precision. About 7 minutes of processing per song is acceptable. `htdemucs_6s` stays downloaded as a fallback, and the model is switched by hand in `worker/config.toml`.
 

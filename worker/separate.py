@@ -49,6 +49,7 @@ def check(config_path: Path) -> int:
     device = None
     model = None
     try:
+        import guitar_pass
         from separator_backend import SeparationError, load_config, require_cuda
 
         try:
@@ -56,6 +57,8 @@ def check(config_path: Path) -> int:
             model = config.model
             if not (config.model_dir / config.model).is_file():
                 problems.append(f"Model {config.model} is not downloaded (run `pnpm setup:worker`).")
+            if config.guitar_overlap is not None and not (config.model_dir / guitar_pass.MODEL).is_file():
+                problems.append(f"Model {guitar_pass.MODEL} is not downloaded (run `pnpm setup:worker`).")
         except (OSError, KeyError, ValueError, SeparationError) as exc:
             problems.append(f"worker/config.toml is invalid: {exc}")
         try:
@@ -96,9 +99,13 @@ def main() -> int:
         device = require_cuda()
 
         import torch
+        import guitar_pass
         import progress_hook
 
-        progress_hook.install(lambda v: emit({"type": "progress", "value": round(v, 4)}))
+        def on_progress(value: float) -> None:
+            emit({"type": "progress", "value": round(value, 4)})
+
+        progress_hook.install(on_progress)
         backend = AudioSeparatorBackend(config)
 
         started = time.perf_counter()
@@ -119,6 +126,15 @@ def main() -> int:
                     "GPU ran out of memory even with the smaller retry setting. Close other GPU apps and try again."
                 ) from exc
 
+        settings = config.describe(retry)
+        if config.guitar_overlap is not None:
+            emit({"type": "stage", "stage": "guitar"})
+            try:
+                guitar_pass.refine(stems, config.model_dir / guitar_pass.MODEL, config.guitar_overlap, on_progress)
+            except Exception:  # noqa: BLE001 - the main model's guitar is still good, so don't lose the whole job
+                logging.exception("guitar pass failed, keeping the main model's guitar")
+                settings["guitar_pass"] = False
+
         emit({"type": "stage", "stage": "checking"})
         stats = {name: stem_stats(path) for name, path in stems.items()}
         bad = [n for n, s in stats.items() if not s["finite"]]
@@ -130,7 +146,7 @@ def main() -> int:
             "stems": {k: str(v) for k, v in stems.items()},
             "stats": stats,
             "seconds": round(time.perf_counter() - started, 1),
-            "settings": config.describe(retry),
+            "settings": settings,
             "device": device,
             "peak_vram_mb": round(torch.cuda.max_memory_allocated() / 2**20),
             "peak_vram_reserved_mb": round(torch.cuda.max_memory_reserved() / 2**20),

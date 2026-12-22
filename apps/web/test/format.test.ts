@@ -81,6 +81,7 @@ describe("statusText", () => {
     expect(statusText(running, all)).toBe("Separating · 42%");
     expect(statusText(q1, all)).toBe("Queued · next in line");
     expect(statusText(q2, all)).toBe("Queued · 2 in line");
+    expect(statusText(job({ status: "running", stage: "guitar", progress: 0.5 }), all)).toBe("Refining the guitar · 50%");
     expect(statusText(job({ status: "running", stage: "previews" }), all)).toBe("Making previews");
     expect(statusText(job({ status: "done", processingSec: 116 }), all)).toBe("Done");
     expect(statusText(job({ status: "failed", error: "x" }), all)).toBe("Failed");

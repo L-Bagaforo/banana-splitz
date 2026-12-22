@@ -31,7 +31,7 @@ Three parts: `apps/web` (React) → `apps/api` (Hono on Node) → `worker/` (Pyt
 
 **Player** (`apps/web/src/lib/mixer.ts`): the Library plays the open song's stems from decoded MP3 previews on one `AudioContext` clock, never from `<audio>` elements, which drift apart. Only one song is open at a time because its decoded audio takes hundreds of MB; `dispose` frees it. The mute and solo rules are in `audible.ts`.
 
-**Worker**: stdout carries only JSON events; `separate.py` redirects stray prints to stderr, which goes to the job's `worker.log`. On CUDA out-of-memory it retries once with the smaller settings from `config.toml`. `progress_hook.py` patches audio-separator's internal `tqdm`, which is why that package is pinned; recheck the progress bar when upgrading it.
+**Worker**: stdout carries only JSON events; `separate.py` redirects stray prints to stderr, which goes to the job's `worker.log`. On CUDA out-of-memory it retries once with the smaller settings from `config.toml`. After separation, `guitar_pass.py` runs a small guitar-only model on guitar + keys + other and replaces only `guitar.wav`; if it fails, the job keeps the first guitar and `worker.log` says why. `progress_hook.py` patches audio-separator's internal `tqdm`, which is why that package is pinned; recheck the progress bar when upgrading it.
 
 ## Conventions
 

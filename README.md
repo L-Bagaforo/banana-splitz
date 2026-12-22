@@ -11,7 +11,7 @@ and ffmpeg and ffprobe on your PATH.
 
 1. `pnpm install`
 2. `pnpm setup:worker` creates the Python 3.11 environment with CUDA PyTorch and downloads the models
-   (BS-Roformer-SW plus the htdemucs_6s fallback, about 400 MB).
+   (BS-Roformer-SW, a small guitar model and the htdemucs_6s fallback, about 800 MB).
 3. `pnpm dev` starts the API (http://127.0.0.1:8787) and the web page together. Open **http://127.0.0.1:5173**.
    At startup the API checks ffmpeg, ffprobe, CUDA and the model files, and tells you exactly what is missing.
 4. `pnpm test` runs the tests. They use a fake separator, so no GPU is needed.
@@ -40,5 +40,8 @@ Open `worker/config.toml`, change `model` and save. The next job uses the new mo
 
 - `model = "BS-Roformer-SW.ckpt"`: best quality. A 4–5 minute song takes about 3 minutes on a GTX 1660 Super.
 - `model = "htdemucs_6s.yaml"`: the older model. It's much faster (about 20 s) but more watery.
+
+A second, smaller model ([becruily's guitar model](https://huggingface.co/becruily/mel-band-roformer-guitar)) then redoes
+the guitar stem, which makes it less watery and adds about a minute per song. Set `enabled = false` under `[guitar]` to skip it.
 
 Separation always uses full precision (fp32). Half precision can give NaN or silent output on GTX 16-series cards.
