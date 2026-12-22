@@ -8,6 +8,8 @@ export interface SeparationRequest {
   inputWav: string;
   /** The worker writes {stem}.wav files here. */
   outDir: string;
+  /** The worker writes the beat times here, or nothing if it finds no clear beat. */
+  beatsFile: string;
   /** Worker stderr (and any non-JSON stdout) is appended here. */
   logFile: string;
 }
@@ -45,7 +47,7 @@ export class ProcessSeparator implements Separator {
       let done: Extract<WorkerEvent, { type: "done" }> | null = null;
       let workerError: string | null = null;
 
-      const child = spawn(this.command, [...this.baseArgs, "--input", req.inputWav, "--output-dir", req.outDir], {
+      const child = spawn(this.command, [...this.baseArgs, "--input", req.inputWav, "--output-dir", req.outDir, "--beats-file", req.beatsFile], {
         cwd: this.cwd,
         shell: false,
         windowsHide: true,

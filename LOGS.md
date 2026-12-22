@@ -6,6 +6,14 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-23 05:01 PHT: A metronome that follows the song's beats
+
+- Beat This! (MIT license) finds the beats in the full mix, after the guitar pass. It adds 1 to 2 seconds per song. The `[beats]` section of `worker/config.toml` turns it off.
+- Clicks follow the real beat times, not a fixed BPM, so they stay with a drifting tempo. The BPM is only shown.
+- A song without a clear beat still finishes, with the metronome disabled. `pnpm beats` adds beats to songs that were already split.
+- The metronome is off by default, and mute and solo don't affect it.
+- Out of scope: tempo change, a volume slider, count-in, manual BPM or tap, and clicks in downloads.
+
 ## 2026-12-23 04:30 PHT: A second model refines the guitar
 
 After BS-Roformer-SW, becruily's small guitar model runs on guitar, keys and other together, and replaces only the guitar stem. It sounded less watery in a listening test. It adds about 1 minute per song at overlap 2. If it fails, the first guitar is kept. The `[guitar]` section of `worker/config.toml` turns it off.
@@ -104,7 +112,7 @@ Typing a BPM speeds up or slows down the song and keeps its pitch. The stretchin
 
 ## 2026-12-20 15:07 PHT: A separator first, with a few simple extras
 
-**Status:** The extras are not in the current app. Part 1 was scoped without them (2026-12-22 00:59).
+**Status:** Part 1 was scoped without the extras (2026-12-22 00:59). The metronome was added on 2026-12-23 05:01, without manual BPM entry.
 
 The extras are a metronome with automatic BPM detection and manual entry, stem lanes reordered by dragging, and skip buttons. Section export was dropped for now.
 

@@ -65,6 +65,10 @@ export class JobPaths {
     return path.join(this.previewsDir(id), `${stem}.mp3`);
   }
 
+  beatsJson(id: string): string {
+    return path.join(this.dir(id), "beats.json");
+  }
+
   workerLog(id: string): string {
     return path.join(this.dir(id), "worker.log");
   }

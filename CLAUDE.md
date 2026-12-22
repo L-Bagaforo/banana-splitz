@@ -10,6 +10,7 @@ Banana Splitz splits a song into six stems on the owner's own PC. It has a singl
 - `pnpm test` and `pnpm typecheck`: all packages. API tests need ffmpeg and ffprobe on PATH, but no GPU.
 - One package: `pnpm --filter @banana/api test` (or `@banana/web`).
 - One test file: `pnpm --filter @banana/api exec vitest run test/queue.test.ts`; add `-t "name"` for one test.
+- `pnpm beats`: fills in missing `beats.json` files of finished songs, without splitting them again (needs the GPU).
 - Worker alone, from `worker/`: `uv run separate.py --check`, or `uv run separate.py --input song.wav --output-dir out/` (needs the GPU).
 
 There is no linter and no Python test suite. `BANANA_API_PORT` and `BANANA_DATA_DIR` override the port and the data folder.
@@ -29,9 +30,9 @@ Three parts: `apps/web` (React) → `apps/api` (Hono on Node) → `worker/` (Pyt
 
 **Test seam**: `JobService` takes a `Separator`. `makeContext` in `apps/api/test/helpers.ts` wires the real app and store to a `FakeSeparator` and a temp data folder.
 
-**Player** (`apps/web/src/lib/mixer.ts`): the Library plays the open song's stems from decoded MP3 previews on one `AudioContext` clock, never from `<audio>` elements, which drift apart. Only one song is open at a time because its decoded audio takes hundreds of MB; `dispose` frees it. The mute and solo rules are in `audible.ts`.
+**Player** (`apps/web/src/lib/mixer.ts`): the Library plays the open song's stems from decoded MP3 previews on one `AudioContext` clock, never from `<audio>` elements, which drift apart. Only one song is open at a time because its decoded audio takes hundreds of MB; `dispose` frees it. Metronome clicks are oscillators on the same clock, scheduled about 100 ms ahead; the end of a silent sound triggers the next look, because background tabs slow down timers. The mute and solo rules are in `audible.ts`.
 
-**Worker**: stdout carries only JSON events; `separate.py` redirects stray prints to stderr, which goes to the job's `worker.log`. On CUDA out-of-memory it retries once with the smaller settings from `config.toml`. After separation, `guitar_pass.py` runs a small guitar-only model on guitar + keys + other and replaces only `guitar.wav`; if it fails, the job keeps the first guitar and `worker.log` says why. `progress_hook.py` patches audio-separator's internal `tqdm`, which is why that package is pinned; recheck the progress bar when upgrading it.
+**Worker**: stdout carries only JSON events; `separate.py` redirects stray prints to stderr, which goes to the job's `worker.log`. On CUDA out-of-memory it retries once with the smaller settings from `config.toml`. After separation, `guitar_pass.py` runs a small guitar-only model on guitar + keys + other and replaces only `guitar.wav`; if it fails, the job keeps the first guitar and `worker.log` says why. Then `beat_pass.py` finds the beats in the full mix and writes `beats.json` (`BeatsSchema`); without a clear beat, or on an error, there is no file and the job still succeeds. `progress_hook.py` patches audio-separator's internal `tqdm`, which is why that package is pinned; recheck the progress bar when upgrading it.
 
 ## Conventions
 

@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { STEMS, type Job, type WorkerEvent } from "@banana/shared";
+import { STEMS, type Beats, type Job, type WorkerEvent } from "@banana/shared";
 import { createApp } from "../src/app.ts";
 import { DEFAULT_LIMITS, type Limits } from "../src/config.ts";
 import { JobService } from "../src/jobs.ts";
@@ -35,6 +35,8 @@ export interface FakeSeparatorOptions {
   failWith?: string;
   /** Write only these stems (to test the missing-stem check). */
   onlyStems?: string[];
+  /** Write these beats; without them, act like a song with no clear beat. */
+  beats?: Beats;
 }
 
 /**
@@ -66,6 +68,8 @@ export class FakeSeparator implements Separator {
       await fs.mkdir(req.outDir, { recursive: true });
       const stems = this.opts.onlyStems ?? [...STEMS];
       await Promise.all(stems.map((s, i) => makeWav(path.join(req.outDir, `${s}.wav`), 0.5, 220 * (i + 1))));
+      onEvent({ type: "stage", stage: "beats" });
+      if (this.opts.beats) await fs.writeFile(req.beatsFile, JSON.stringify(this.opts.beats));
       onEvent({ type: "stage", stage: "checking" });
       return { stems: stems as SeparationResult["stems"], model: "fake-model", seconds: 0.1 };
     } finally {

@@ -18,8 +18,9 @@ class FakeContext {
   decodeAudioData = async () => ({ duration: 100, length: 100, sampleRate: 1, numberOfChannels: 1, getChannelData: () => new Float32Array(100) });
   createGain() {
     const node = {
-      gain: { value: 1, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
+      gain: { value: 1, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
       connect: (to: unknown) => to,
+      disconnect: () => {},
     };
     this.gains.push(node);
     return node;
@@ -42,6 +43,48 @@ class FakeContext {
     };
     this.sources.push(source);
     return source;
+  }
+  clicks: { at: number; pitch: number; cancelled: boolean; silenced: boolean }[] = [];
+  cues: { endsAt: number; onended: (() => void) | null }[] = [];
+  createOscillator() {
+    const click = { at: -1, pitch: 0, cancelled: false, silenced: false };
+    let fade: ReturnType<FakeContext["createGain"]>;
+    this.clicks.push(click);
+    return {
+      onended: null,
+      frequency: {
+        set value(hz: number) {
+          click.pitch = hz;
+        },
+      },
+      connect: (to: typeof fade) => (fade = to),
+      start: (at: number) => (click.at = at),
+      stop: (at: number) => {
+        if (at <= click.at) click.cancelled = true;
+        else if (at < click.at + 0.05) click.silenced = fade.gain.setTargetAtTime.mock.lastCall?.[0] === 0;
+      },
+    };
+  }
+  createConstantSource() {
+    const cue = { endsAt: 0, onended: null, connect: () => {}, disconnect: () => {}, start: () => {}, stop: (at: number) => (cue.endsAt = at) };
+    this.cues.push(cue);
+    return cue;
+  }
+  /** Moves the clock on, ending the silent cues on the way as a browser would. */
+  advance(seconds: number) {
+    const until = this.currentTime + seconds;
+    for (;;) {
+      const next = this.cues.filter((c) => c.endsAt <= until).sort((a, b) => a.endsAt - b.endsAt)[0];
+      if (!next) break;
+      this.cues.splice(this.cues.indexOf(next), 1);
+      this.currentTime = Math.max(this.currentTime, next.endsAt);
+      next.onended?.();
+    }
+    this.currentTime = until;
+  }
+  /** Times of the clicks that were heard or will be. */
+  get heard() {
+    return this.clicks.filter((c) => !c.cancelled).map((c) => Number(c.at.toFixed(6)));
   }
   /** Sources nobody has stopped. */
   get live() {
@@ -172,6 +215,156 @@ describe("Mixer mute and solo", () => {
     expect(volumes()).toEqual([1, 0, 1]);
     expect(ctx.live).toEqual(playing);
     expect(ctx.sources).toHaveLength(STEMS.length);
+  });
+});
+
+describe("Mixer metronome", () => {
+  // One beat per second but uneven, as in a real song, with a downbeat every four.
+  const beats = Array.from({ length: 100 }, (_, i) => i + (i % 2 ? 0.51 : 0.5));
+  const downbeats = beats.filter((_, i) => i % 4 === 0);
+  const LEAD = 0.02;
+
+  async function withBeats() {
+    const mixer = await ready();
+    await mixer.loadBeats(async () => ({ bpm: 60, beats, downbeats }));
+    return mixer;
+  }
+
+  it("is off at first", async () => {
+    const mixer = await withBeats();
+    await mixer.play();
+    ctx.advance(3);
+    expect(ctx.clicks).toHaveLength(0);
+  });
+
+  it("clicks on each beat from the middle of the song, higher on downbeats", async () => {
+    const mixer = await withBeats();
+    mixer.toggleMetronome();
+    mixer.seek(10.2);
+    await mixer.play();
+    ctx.advance(3);
+    // Beats 10.5, 11.51 and 12.5.
+    expect(ctx.heard).toEqual([0.3 + LEAD, 1.31 + LEAD, 2.3 + LEAD].map((t) => Number(t.toFixed(6))));
+    const [plain, , downbeat] = ctx.clicks;
+    expect(downbeat!.pitch).toBeGreaterThan(plain!.pitch);
+  });
+
+  it("schedules only a moment ahead", async () => {
+    const mixer = await withBeats();
+    mixer.toggleMetronome();
+    await mixer.play();
+    ctx.advance(0.3);
+    expect(ctx.clicks).toHaveLength(0);
+    ctx.advance(0.15);
+    expect(ctx.clicks).toHaveLength(1);
+  });
+
+  it("clicks on a beat it starts exactly on", async () => {
+    const mixer = await withBeats();
+    mixer.toggleMetronome();
+    mixer.seek(20.5);
+    await mixer.play();
+    expect(ctx.heard).toEqual([LEAD]);
+  });
+
+  it("drops the pending click on a seek and goes on from the next beat, without doubles", async () => {
+    const mixer = await withBeats();
+    mixer.toggleMetronome();
+    await mixer.play();
+    ctx.advance(0.45);
+    expect(ctx.heard).toEqual([0.52]);
+    mixer.seek(50);
+    mixer.seek(50);
+    expect(ctx.heard).toEqual([]);
+    ctx.advance(2);
+    expect(ctx.heard).toEqual([0.97, 1.98]);
+  });
+
+  it("goes quiet when paused, even in the middle of a click", async () => {
+    const mixer = await withBeats();
+    mixer.toggleMetronome();
+    await mixer.play();
+    ctx.advance(0.53);
+    mixer.pause();
+    ctx.advance(5);
+    expect(ctx.clicks).toHaveLength(1);
+    expect(ctx.clicks[0]!.silenced).toBe(true);
+    expect(ctx.cues).toHaveLength(0);
+  });
+
+  it("turns off at once and back on at the next beat, without restarting the stems", async () => {
+    const mixer = await withBeats();
+    await mixer.play();
+    const playing = [...ctx.sources];
+    mixer.toggleMetronome();
+    ctx.advance(0.45);
+    mixer.toggleMetronome();
+    expect(ctx.heard).toEqual([]);
+    ctx.advance(2);
+    expect(ctx.clicks).toHaveLength(1);
+    mixer.toggleMetronome();
+    mixer.toggleMetronome();
+    mixer.toggleMetronome();
+    ctx.advance(0.5);
+    expect(ctx.heard).toEqual([2.52]);
+    expect(ctx.sources).toEqual(playing);
+  });
+
+  it("leaves out beats that passed while the page was frozen", async () => {
+    const mixer = await withBeats();
+    mixer.toggleMetronome();
+    await mixer.play();
+    ctx.currentTime = 5.2;
+    ctx.advance(0.5);
+    expect(ctx.heard).toEqual([5.53]);
+  });
+
+  it("stops at the end of the song, and with the player", async () => {
+    const mixer = await withBeats();
+    mixer.toggleMetronome();
+    mixer.seek(98);
+    await mixer.play();
+    ctx.advance(2.02);
+    expect(ctx.heard).toEqual([0.52, 1.53]);
+    for (const s of ctx.sources) s.onended?.();
+    ctx.advance(5);
+    expect(ctx.clicks).toHaveLength(2);
+    expect(ctx.cues).toHaveLength(0);
+
+    await mixer.play();
+    ctx.advance(0.45);
+    expect(ctx.heard).toHaveLength(3);
+    mixer.dispose();
+    ctx.advance(5);
+    expect(ctx.heard).toHaveLength(2);
+    expect(ctx.cues).toHaveLength(0);
+  });
+
+  it("keeps clicking when every stem is muted", async () => {
+    const mixer = await withBeats();
+    const volume = ctx.gains[STEMS.length]!.gain.setTargetAtTime;
+    mixer.toggleMetronome();
+    for (const stem of STEMS) mixer.toggleMute(stem);
+    await mixer.play();
+    ctx.advance(1);
+    expect(ctx.heard).toEqual([0.52]);
+    expect(volume).not.toHaveBeenCalled();
+  });
+
+  it("plays the stems without beats, whether they are missing, broken or slow", async () => {
+    const mixer = await ready();
+    void mixer.loadBeats(() => new Promise(() => {}));
+    expect(mixer.beats).toBeUndefined();
+    mixer.toggleMetronome();
+    await mixer.play();
+    expectInSync(0);
+    await mixer.loadBeats(async () => null);
+    expect(mixer.beats).toBeNull();
+    await mixer.loadBeats(async () => Promise.reject(new Error("offline")));
+    expect(mixer.beats).toBeNull();
+    mixer.toggleMetronome();
+    expect(mixer.metronome).toBe(false);
+    expect(mixer.status.kind).toBe("ready");
   });
 });
 

@@ -36,7 +36,7 @@ function runWith(mode: string) {
   const sep = new ProcessSeparator(process.execPath, [script], dir);
   const events: WorkerEvent[] = [];
   const logFile = path.join(dir, `${mode}.log`);
-  const promise = sep.separate({ inputWav: "in.wav", outDir: dir, logFile }, (e) => events.push(e));
+  const promise = sep.separate({ inputWav: "in.wav", outDir: dir, beatsFile: "beats.json", logFile }, (e) => events.push(e));
   return { promise, events, logFile };
 }
 
@@ -63,7 +63,7 @@ describe("ProcessSeparator", () => {
 
   it("explains when the worker can't be started", async () => {
     const sep = new ProcessSeparator(path.join(dir, "missing-python.exe"), [], dir);
-    await expect(sep.separate({ inputWav: "x", outDir: dir, logFile: path.join(dir, "m.log") }, () => {})).rejects.toThrow(
+    await expect(sep.separate({ inputWav: "x", outDir: dir, beatsFile: "beats.json", logFile: path.join(dir, "m.log") }, () => {})).rejects.toThrow(
       /Couldn't start the worker/,
     );
   });

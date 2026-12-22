@@ -11,7 +11,7 @@ and ffmpeg and ffprobe on your PATH.
 
 1. `pnpm install`
 2. `pnpm setup:worker` creates the Python 3.11 environment with CUDA PyTorch and downloads the models
-   (BS-Roformer-SW, a small guitar model and the htdemucs_6s fallback, about 800 MB).
+   (BS-Roformer-SW, a small guitar model, a beat model and the htdemucs_6s fallback, about 900 MB).
 3. `pnpm dev` starts the API (http://127.0.0.1:8787) and the web page together. Open **http://127.0.0.1:5173**.
    At startup the API checks ffmpeg, ffprobe, CUDA and the model files, and tells you exactly what is missing.
 4. `pnpm test` runs the tests. They use a fake separator, so no GPU is needed.
@@ -24,14 +24,15 @@ and ffmpeg and ffprobe on your PATH.
   In Library, one finished song opens at a time. Its six stems play, pause and seek together from the MP3 previews.
   Each stem has its waveform (click, drag or use the arrow keys to seek), mute and solo buttons,
   and a button that downloads the WAV. With any solo on, only soloed stems are heard, and mute wins over solo.
+  The metronome button clicks on the song's own beats, higher on the first beat of each bar.
   Vite proxies `/jobs` and `/health` to the API, so the browser only talks to one address.
 - `POST /jobs` takes one file (mp3, wav, flac, m4a or ogg, up to 150 MB and 10 minutes) and returns the job.
   `GET /jobs` lists all jobs and `GET /jobs/:id` returns one.
 - Jobs run one at a time. The worker (`worker/separate.py`) reports progress as JSON lines on stdout.
 - When a job is done, `GET /jobs/:id/stems/{stem}.mp3` serves a 192 kbps preview and `GET /jobs/:id/stems/{stem}.wav`
-  downloads the WAV.
+  downloads the WAV. `GET /jobs/:id/beats` returns the BPM and the beat times, or 404 if no beat was found.
 - Everything lives in `data/jobs/{id}/` as plain files: `job.json`, the original upload, `input.wav`, `stems/`,
-  `previews/` and `worker.log`.
+  `previews/`, `beats.json` and `worker.log`.
 - If the API restarts while jobs are queued or running, those jobs are marked as failed. Finished jobs stay.
 
 ## Switching the model
@@ -43,5 +44,15 @@ Open `worker/config.toml`, change `model` and save. The next job uses the new mo
 
 A second, smaller model ([becruily's guitar model](https://huggingface.co/becruily/mel-band-roformer-guitar)) then redoes
 the guitar stem, which makes it less watery and adds about a minute per song. Set `enabled = false` under `[guitar]` to skip it.
+
+## Metronome
+
+After a split, [Beat This!](https://github.com/CPJKU/beat_this) finds the beats in the full mix, which adds a second or two.
+If a song has no clear beat, it still finishes and its metronome is disabled; `worker.log` says why.
+Set `enabled = false` under `[beats]` in `worker/config.toml` to skip it.
+
+`pnpm beats` finds the beats of songs that were split without them. Run it while no song is being split.
+
+## Precision
 
 Separation always uses full precision (fp32). Half precision can give NaN or silent output on GTX 16-series cards.
