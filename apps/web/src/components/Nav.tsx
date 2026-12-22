@@ -1,17 +1,30 @@
-type Props = { apiOnline: boolean | undefined; busy: boolean };
+import { Link } from "wouter";
 
-export function Nav({ apiOnline, busy }: Props) {
+type Props = { path: string; apiOnline: boolean | undefined; busy: boolean };
+
+const PAGES = [
+  { href: "/split", name: "Split" },
+  { href: "/library", name: "Library" },
+];
+
+export function Nav({ path, apiOnline, busy }: Props) {
   const status = apiOnline === false ? "API offline" : busy ? "Separating" : "GPU ready";
   return (
     <nav aria-label="Main" className="label flex flex-wrap items-center gap-x-11 gap-y-3 max-sm:gap-x-5">
-      <span className="text-ink">Banana Splitz</span>
+      <Link href="/" className="text-ink" aria-current={path === "/" ? "page" : undefined}>
+        Banana Splitz
+      </Link>
       <span aria-hidden="true" className="h-3.5 w-px bg-ink/40" />
-      <a href="#split" className="text-ink transition-colors duration-250">
-        New split
-      </a>
-      <a href="#library" className="text-ink/62 transition-colors duration-250 hover:text-ink">
-        Library
-      </a>
+      {PAGES.map(({ href, name }) => (
+        <Link
+          key={href}
+          href={href}
+          aria-current={path === href ? "page" : undefined}
+          className="text-ink/62 transition-colors duration-250 hover:text-ink aria-[current=page]:text-ink"
+        >
+          {name}
+        </Link>
+      ))}
       <span className="ml-auto flex items-center gap-2.5 text-ink/62" role="status">
         {status}
         {apiOnline !== false && (
