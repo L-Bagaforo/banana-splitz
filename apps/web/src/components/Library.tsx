@@ -2,7 +2,7 @@ import type { Job } from "@banana/shared";
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
-import { countSongs, formatTime, pad2, songTitle, statusText } from "@/lib/format";
+import { countSongs, pad2, songDetail, songTitle, statusText } from "@/lib/format";
 import { API_UNREACHABLE, ErrorText } from "./ErrorText";
 import { Hairline } from "./Hairline";
 import { Stems } from "./Stems";
@@ -57,7 +57,7 @@ export function Library({ jobs, failed, openFirst, onSeen }: Props) {
             </Link>
           </p>
         ) : (
-          <ol className="border-t border-ink/40">
+          <ol>
             {jobs.map((job, i) => (
               <Fragment key={job.id}>
                 <JobRow job={job} number={jobs.length - i} jobs={jobs} open={isOpen(job.id)} onToggle={() => toggle(job.id)} />
@@ -78,29 +78,35 @@ export function Library({ jobs, failed, openFirst, onSeen }: Props) {
 type RowProps = { job: Job; number: number; jobs: Job[]; open: boolean; onToggle: () => void };
 
 function JobRow({ job, number, jobs, open, onToggle }: RowProps) {
-  const active = job.status === "running";
+  const title = songTitle(job.originalName);
+  const done = job.status === "done";
   return (
-    <li className="grid grid-cols-[48px_minmax(0,1fr)_250px_240px] items-center gap-x-7 gap-y-3 border-b border-ink/18 py-6.5 max-md:grid-cols-[32px_minmax(0,1fr)]">
+    <li
+      className={`mx-auto grid max-w-200 items-center gap-x-7 gap-y-3 border-b border-ink/18 py-6 first:border-t first:border-t-ink/40 ${
+        done ? "grid-cols-[48px_minmax(0,1fr)_auto] max-sm:grid-cols-[32px_minmax(0,1fr)_auto] max-sm:gap-x-4" : "grid-cols-[48px_minmax(0,1fr)_250px] max-md:grid-cols-[32px_minmax(0,1fr)] max-sm:gap-x-4"
+      }`}
+    >
       <span className="font-serif text-[15px] text-ink/55 italic">{pad2(number)}</span>
       <span className="min-w-0 font-serif text-[26px] leading-tight break-words">
-        {songTitle(job.originalName)} <em className="text-lg text-ink/62">{formatTime(job.durationSec)}</em>
+        {title}
+        <em className="mt-1 block text-lg text-ink/62">{songDetail(job)}</em>
       </span>
-      <span className={`label max-md:col-start-2 ${active ? "text-ink" : "text-ink/62"}`}>{statusText(job, jobs)}</span>
-      <span className="min-w-0 wrap-anywhere max-md:col-start-2">
-        {job.status === "running" ? (
-          <Hairline value={job.progress ?? 0} label={`Progress of ${songTitle(job.originalName)}`} />
-        ) : job.status === "queued" ? (
-          <span aria-hidden="true" className="block h-px bg-ink/18" />
-        ) : job.status === "done" ? (
-          <span className="flex justify-end max-md:justify-start">
-            <Button variant="quiet" size="sm" onClick={onToggle} aria-expanded={open}>
-              {open ? "Close ↑" : "Open ↓"}
-            </Button>
-          </span>
-        ) : (
-          <span className="font-serif text-[15px] leading-snug text-ink/62 italic">{job.error ?? "Something went wrong."}</span>
-        )}
-      </span>
+      {done ? (
+        <Button variant="quiet" size="sm" onClick={onToggle} aria-expanded={open}>
+          {open ? "Close ↑" : "Open ↓"}
+        </Button>
+      ) : (
+        <span className="grid min-w-0 gap-3 wrap-anywhere max-md:col-start-2">
+          <span className={`label ${job.status === "running" ? "text-ink" : "text-ink/62"}`}>{statusText(job, jobs)}</span>
+          {job.status === "running" ? (
+            <Hairline value={job.progress ?? 0} label={`Progress of ${title}`} />
+          ) : job.status === "queued" ? (
+            <span aria-hidden="true" className="block h-px bg-ink/18" />
+          ) : (
+            <span className="font-serif text-[15px] leading-snug text-ink/62 italic">{job.error ?? "Something went wrong."}</span>
+          )}
+        </span>
+      )}
     </li>
   );
 }

@@ -1,6 +1,6 @@
 import type { Job } from "@banana/shared";
 import { describe, expect, it } from "vitest";
-import { countSongs, formatSpan, formatTime, modelName, precheckFile, songTitle, splitMessage, statusText } from "../src/lib/format";
+import { countSongs, formatSpan, formatTime, modelName, precheckFile, songDetail, songTitle, splitMessage, statusText } from "../src/lib/format";
 
 const MB = 1024 * 1024;
 
@@ -62,6 +62,16 @@ describe("formatting", () => {
   });
 });
 
+describe("songDetail", () => {
+  it("adds the stem count only to finished songs", () => {
+    const stems: Job["stems"] = ["vocals", "drums", "bass", "guitar", "keys", "other"];
+    expect(songDetail(job({ status: "done", durationSec: 239.4, stems }))).toBe("3:59 · six stems");
+    for (const status of ["queued", "running", "failed"] as const) {
+      expect(songDetail(job({ status, durationSec: 239.4 }))).toBe("3:59");
+    }
+  });
+});
+
 describe("statusText", () => {
   it("describes each state", () => {
     const running = job({ id: "00000000-0000-4000-8000-000000000001", status: "running", stage: "separating", progress: 0.424 });
@@ -72,7 +82,7 @@ describe("statusText", () => {
     expect(statusText(q1, all)).toBe("Queued · next in line");
     expect(statusText(q2, all)).toBe("Queued · 2 in line");
     expect(statusText(job({ status: "running", stage: "previews" }), all)).toBe("Making previews");
-    expect(statusText(job({ status: "done", processingSec: 116 }), all)).toBe("Six stems · 1 min 56 s");
+    expect(statusText(job({ status: "done", processingSec: 116 }), all)).toBe("Done");
     expect(statusText(job({ status: "failed", error: "x" }), all)).toBe("Failed");
   });
 });

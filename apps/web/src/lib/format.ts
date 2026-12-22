@@ -33,6 +33,14 @@ export function countSongs(n: number): string {
   return `${WORDS[n] ?? String(n)} song${n === 1 ? "" : "s"}`;
 }
 
+/** The line under a song's title: "3:59 · six stems", or just "3:59" until it is finished. */
+export function songDetail(job: Job): string {
+  const time = formatTime(job.durationSec);
+  if (job.status !== "done") return time;
+  const n = job.stems.length;
+  return `${time} · ${WORDS[n] ?? n} stem${n === 1 ? "" : "s"}`;
+}
+
 /**
  * Split a server message into its plain first sentence and a quieter rest,
  * so "The song is 11:00 long. The limit is 10:00." can set the second half in italics.
@@ -78,7 +86,7 @@ export function statusText(job: Job, jobs: readonly Job[]): string {
       }
     }
     case "done":
-      return job.processingSec === null ? "Six stems" : `Six stems · ${formatSpan(job.processingSec)}`;
+      return "Done";
     case "failed":
       return "Failed";
   }
