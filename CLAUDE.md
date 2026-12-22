@@ -40,5 +40,5 @@ Three parts: `apps/web` (React) → `apps/api` (Hono on Node) → `worker/` (Pyt
 - Error messages reach the page as written: throw `UploadError`, `MediaError` or `SeparationFailed` (`SeparationError` in Python) with a plain sentence that says what to do.
 - Keep separation at fp32 (`use_autocast=False`): half precision gives NaN or silence on GTX 16-series cards.
 - Relative imports in the API include the `.ts` extension.
-- The web look comes from `design/ui-sample.html`: near-black background, cream text, one amber accent, Bodoni Moda and Jost, 1px hairlines. Use the theme tokens and the `label` utility in `apps/web/src/index.css`.
+- The web look comes from `design/ui-sample.html`: near-black background, cream text, one amber accent, a red (`--color-red`) used only for mute, Bodoni Moda and Jost, 1px hairlines. Use the theme tokens and the `label` utility in `apps/web/src/index.css`.
 - When the user makes or changes a decision about the project (scope, design, architecture, model, tooling), add it to the top of the entries in `LOGS.md` in the same turn, following the rules at the top of that file. Get the Philippine time with `TZ=UTC-8 date '+%Y-%m-%d %H:%M'` in Git Bash, where `TZ=Asia/Manila` silently gives UTC. The repo is public, so leave out personal details. Keep the description precise, and short.

@@ -6,6 +6,11 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-22 14:04 PHT: Amber waveforms and a red for mute
+
+- Every stem waveform is amber. Soloing no longer changes its color, and stems you can't hear are dimmed.
+- Red `#D0604A` is a second accent, used only for mute. Solo stays amber.
+
 ## 2026-12-22 13:50 PHT: Synced mixer, waveforms, mute and solo in the Library
 
 - All stems of a song play, pause and seek together on one Web Audio clock, from the existing MP3 previews.
@@ -49,7 +54,7 @@ Commits to the public GitHub repo use the GitHub noreply address.
 
 ## 2026-12-22 04:02 PHT: Dark editorial look, mixer features later
 
-**Status:** The look stays. Mute, solo and waveforms were added on 2026-12-22 13:50.
+**Status:** The look stays. Mute, solo and waveforms were added on 2026-12-22 13:50. A red for mute was added on 2026-12-22 14:04.
 
 The web app uses the "late-night listening room" look from `design/ui-sample.html`: near-black background, cream text, one amber accent, Bodoni Moda and Jost, thin lines. It ships with Part 1 features only. Mute, solo and waveforms come later.
 

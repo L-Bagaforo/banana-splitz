@@ -1,25 +1,25 @@
-import { useRef } from "react";
-import { reducedMotion } from "@/lib/wave";
+import { cn } from "@/lib/utils";
 
 type Props = { letter: "M" | "S"; label: string; on: boolean; onToggle: () => void };
 
-/** A square mute or solo button. */
+/** A square mute or solo button that fills from the bottom while on: red for mute, amber for solo. */
 export function StemToggle({ letter, label, on, onToggle }: Props) {
-  const text = useRef<HTMLSpanElement>(null);
+  const mute = letter === "M";
   return (
     <button
       type="button"
       aria-label={label}
       aria-pressed={on}
-      className="grid size-9 cursor-pointer place-items-center border border-ink/18 text-[11px] font-normal text-ink/62 transition-colors duration-150 hover:border-ink/40 hover:text-ink aria-pressed:border-amber aria-pressed:text-amber"
-      onClick={() => {
-        onToggle();
-        if (!reducedMotion().matches) text.current?.animate({ transform: ["scale(1)", "scale(0.7)", "scale(1)"] }, { duration: 160, easing: "ease-out" });
-      }}
+      className={cn(
+        "relative isolate grid size-9 cursor-pointer place-items-center border text-[11px] font-normal transition-colors duration-250 motion-reduce:transition-none",
+        "before:absolute before:inset-0 before:-z-10 before:origin-bottom before:transition-transform before:duration-250 before:ease-out motion-reduce:before:transition-none",
+        mute ? "before:bg-red" : "before:bg-amber",
+        on ? "text-bg before:scale-y-100" : "border-ink/18 text-ink/62 before:scale-y-0 hover:border-ink/40 hover:text-ink",
+        on && (mute ? "border-red" : "border-amber"),
+      )}
+      onClick={onToggle}
     >
-      <span ref={text} className="block">
-        {letter}
-      </span>
+      {letter}
     </button>
   );
 }

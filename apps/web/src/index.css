@@ -3,12 +3,15 @@
 @import "@fontsource-variable/bodoni-moda/opsz-italic.css";
 @import "@fontsource-variable/jost/index.css";
 
-/* "Late-night listening room": near-black warm brown, warm cream, one amber accent.
+/* "Late-night listening room": near-black warm brown, warm cream, one amber accent,
+   plus a red used only for mute.
    Secondary text is cream at ~62%, hints at ~55% (35% is too faint at 11px). */
 @theme {
   --color-bg: #0c0a08;
   --color-ink: #ebe3d3;
   --color-amber: #e9b66b;
+  /* Only for mute. */
+  --color-red: #d0604a;
   --font-serif: "Bodoni Moda Variable", "Didot", "Bodoni 72", Georgia, serif;
   --font-sans: "Jost Variable", "Futura", "Helvetica Neue", Arial, sans-serif;
   /* The navigation bar and the Library share this width. */
