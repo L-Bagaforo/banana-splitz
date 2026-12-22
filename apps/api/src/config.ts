@@ -10,6 +10,7 @@ export const API_PORT = Number(process.env.BANANA_API_PORT ?? 8787);
 export const DATA_DIR = process.env.BANANA_DATA_DIR ?? path.join(REPO_ROOT, "data");
 export const WORKER_DIR = path.join(REPO_ROOT, "worker");
 export const WORKER_SCRIPT = path.join(WORKER_DIR, "separate.py");
+export const BEAT_SCRIPT = path.join(WORKER_DIR, "beat_pass.py");
 export const WORKER_PYTHON =
   process.platform === "win32"
     ? path.join(WORKER_DIR, ".venv", "Scripts", "python.exe")

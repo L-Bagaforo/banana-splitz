@@ -7,6 +7,7 @@ import type { Mixer } from "@/lib/mixer";
 import { useMixer, useMixerValue } from "@/lib/useMixer";
 import { cn } from "@/lib/utils";
 import { ErrorText } from "./ErrorText";
+import { Metronome } from "./Metronome";
 import { StemToggle } from "./StemToggle";
 import { Waveform } from "./Waveform";
 
@@ -68,6 +69,7 @@ function Transport({ mixer }: { mixer: Mixer }) {
               {formatTime(seconds)} <span className="text-ink/55">/ {formatTime(mixer.duration)}</span>
             </span>
           )}
+          <Metronome mixer={mixer} />
         </>
       )}
     </div>
