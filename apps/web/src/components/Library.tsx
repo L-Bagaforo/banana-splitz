@@ -35,40 +35,42 @@ export function Library({ jobs, failed, openFirst, onSeen }: Props) {
 
   return (
     <section className="px-[clamp(22px,4vw,56px)] pt-24 pb-32">
-      <div className="mb-9 flex flex-wrap items-end gap-x-8 gap-y-4">
-        <h1 className="font-serif text-[clamp(36px,4vw,54px)] leading-none font-normal">
-          Library {jobs && <em className="text-ink/62">— {countSongs(jobs.length)}</em>}
-        </h1>
-        <span className="label ml-auto text-ink/62 max-sm:ml-0">One at a time · newest first</span>
-      </div>
-
-      {failed ? (
-        <div className="border-t border-ink/40 pt-7">
-          <ErrorText message={API_UNREACHABLE} />
+      <div className="mx-auto max-w-page">
+        <div className="mb-9 flex flex-wrap items-end gap-x-8 gap-y-4">
+          <h1 className="font-serif text-[clamp(36px,4vw,54px)] leading-none font-normal">
+            Library {jobs && <em className="text-ink/62">— {countSongs(jobs.length)}</em>}
+          </h1>
+          <span className="label ml-auto text-ink/62 max-sm:ml-0">One at a time · newest first</span>
         </div>
-      ) : !jobs ? (
-        <p className="label border-t border-ink/40 pt-7 text-ink/55">Loading…</p>
-      ) : jobs.length === 0 ? (
-        <p className="border-t border-ink/40 pt-7 font-serif text-[26px]">
-          Nothing here yet.{" "}
-          <Link href="/split" className="text-ink/62 italic underline decoration-1 underline-offset-4 transition-colors duration-250 hover:text-ink">
-            Drop a song.
-          </Link>
-        </p>
-      ) : (
-        <ol className="border-t border-ink/40">
-          {jobs.map((job, i) => (
-            <Fragment key={job.id}>
-              <JobRow job={job} number={jobs.length - i} jobs={jobs} open={isOpen(job.id)} onToggle={() => toggle(job.id)} />
-              {job.status === "done" && isOpen(job.id) && (
-                <li className="list-none">
-                  <Stems job={job} />
-                </li>
-              )}
-            </Fragment>
-          ))}
-        </ol>
-      )}
+
+        {failed ? (
+          <div className="border-t border-ink/40 pt-7">
+            <ErrorText message={API_UNREACHABLE} />
+          </div>
+        ) : !jobs ? (
+          <p className="label border-t border-ink/40 pt-7 text-ink/55">Loading…</p>
+        ) : jobs.length === 0 ? (
+          <p className="border-t border-ink/40 pt-7 font-serif text-[26px]">
+            Nothing here yet.{" "}
+            <Link href="/split" className="text-ink/62 italic underline decoration-1 underline-offset-4 transition-colors duration-250 hover:text-ink">
+              Drop a song.
+            </Link>
+          </p>
+        ) : (
+          <ol className="border-t border-ink/40">
+            {jobs.map((job, i) => (
+              <Fragment key={job.id}>
+                <JobRow job={job} number={jobs.length - i} jobs={jobs} open={isOpen(job.id)} onToggle={() => toggle(job.id)} />
+                {job.status === "done" && isOpen(job.id) && (
+                  <li className="list-none">
+                    <Stems job={job} />
+                  </li>
+                )}
+              </Fragment>
+            ))}
+          </ol>
+        )}
+      </div>
     </section>
   );
 }
