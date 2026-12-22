@@ -25,8 +25,14 @@ const ENV = envelope(900);
 /** Height (0..1) of the bar at `x` (0..1) when nothing moves. */
 export const restHeight = (x: number): number => ENV[Math.floor(x * ENV.length)] ?? 0;
 
-/** Draw the whole wave. `height` gets the bar's index and its place from 0 to 1, and returns 0..1. */
-export function paintWave(canvas: HTMLCanvasElement, height: (bar: number, x: number) => number) {
+/** Colors for a wave with a playhead at `played` (0..1): bars up to it are bright, the rest dim. */
+export type Playback = { played: number; bright: string; dim: string; playhead: string };
+
+/**
+ * Draw the whole wave. `height` gets the bar's index and the stretch it covers,
+ * from `x` to `next` (both 0..1), and returns 0..1.
+ */
+export function paintWave(canvas: HTMLCanvasElement, height: (bar: number, x: number, next: number) => number, playback?: Playback) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const dpr = window.devicePixelRatio || 1;
@@ -44,9 +50,55 @@ export function paintWave(canvas: HTMLCanvasElement, height: (bar: number, x: nu
   ctx.fillStyle = "rgba(235, 227, 211, 0.75)";
   const bars = Math.floor(w / STEP);
   for (let i = 0; i < bars; i++) {
-    const bh = Math.max(1, height(i, i / bars) * h * 0.48);
+    const x = i / bars;
+    const bh = Math.max(1, height(i, x, (i + 1) / bars) * h * 0.48);
+    if (playback) ctx.fillStyle = x < playback.played ? playback.bright : playback.dim;
     ctx.fillRect(i * STEP, mid - bh, 1, bh * 2);
   }
+  if (playback) {
+    ctx.fillStyle = playback.playhead;
+    ctx.fillRect(Math.min(w - 1, Math.round(playback.played * w)), 0, 1, h);
+  }
+}
+
+/** The part of an AudioBuffer that `readPeaks` needs. */
+export type Audio = Pick<AudioBuffer, "length" | "sampleRate" | "numberOfChannels" | "getChannelData">;
+
+/** Loudest sample (0..1) in each of `count` equal slices of `duration` seconds. */
+export function readPeaks(audio: Audio, duration: number, count = 1200): Float32Array {
+  const peaks = new Float32Array(count);
+  const slice = (duration * audio.sampleRate) / count;
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const data = audio.getChannelData(c);
+    for (let i = 0; i < count; i++) {
+      const end = Math.min(audio.length, Math.floor((i + 1) * slice));
+      let peak = peaks[i]!;
+      // Every 4th sample is plenty for a bar a few pixels tall, and four times as fast.
+      for (let s = Math.floor(i * slice); s < end; s += 4) {
+        const v = Math.abs(data[s]!);
+        if (v > peak) peak = v;
+      }
+      peaks[i] = peak;
+    }
+  }
+  return peaks;
+}
+
+/** Scales all stems by the same amount, so the loudest fills its row and quiet stems still look quiet. */
+export function normalize(stems: Iterable<Float32Array>): void {
+  const all = [...stems];
+  const loudest = Math.max(...all.map((peaks) => peaks.reduce((a, b) => Math.max(a, b), 0)));
+  if (loudest === 0) return;
+  for (const peaks of all) for (let i = 0; i < peaks.length; i++) peaks[i] = peaks[i]! / loudest;
+}
+
+/** The highest peak between two places in the song (0..1). */
+export function peakBetween(peaks: Float32Array, from: number, to: number): number {
+  const start = Math.floor(from * peaks.length);
+  const end = Math.max(start + 1, Math.floor(to * peaks.length));
+  let highest = 0;
+  for (let i = start; i < end; i++) highest = Math.max(highest, peaks[i] ?? 0);
+  return highest;
 }
 
 export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)");

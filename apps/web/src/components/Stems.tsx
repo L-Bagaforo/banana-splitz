@@ -5,6 +5,7 @@ import { formatSpan, formatTime, modelName, pad2, songTitle } from "@/lib/format
 import type { Mixer } from "@/lib/mixer";
 import { useMixer, useMixerValue } from "@/lib/useMixer";
 import { ErrorText } from "./ErrorText";
+import { Waveform } from "./Waveform";
 
 export function Stems({ job }: { job: Job }) {
   const model = modelName(job.model);
@@ -81,7 +82,7 @@ function StemRow({ mixer, jobId, stem, number }: { mixer: Mixer; jobId: string; 
         <span className="label tracking-[0.3em] text-ink">{label}</span>
       </span>
       <span className="flex max-sm:order-last max-sm:col-span-2">
-        <SeekBar mixer={mixer} label={label} />
+        <Waveform mixer={mixer} stem={stem} label={label} />
       </span>
       <a
         href={stemUrl(jobId, stem, "wav")}
@@ -99,25 +100,5 @@ function StemRow({ mixer, jobId, stem, number }: { mixer: Mixer; jobId: string; 
         </svg>
       </a>
     </li>
-  );
-}
-
-function SeekBar({ mixer, label }: { mixer: Mixer; label: string }) {
-  const ready = useMixerValue(mixer, (m) => m.status.kind === "ready");
-  const time = useMixerValue(mixer, (m) => Math.round(m.position * 10) / 10);
-  return (
-    <input
-      type="range"
-      className="seek min-w-0 flex-1"
-      min={0}
-      max={mixer.duration}
-      step={0.1}
-      value={time}
-      disabled={!ready}
-      aria-label={`Seek, ${label}`}
-      aria-valuetext={`${formatTime(time)} of ${formatTime(mixer.duration)}`}
-      style={{ ["--played" as string]: `${ready ? (time / mixer.duration) * 100 : 0}%` }}
-      onChange={(e) => mixer.seek(Number(e.currentTarget.value))}
-    />
   );
 }

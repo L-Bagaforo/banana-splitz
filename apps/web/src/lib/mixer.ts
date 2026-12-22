@@ -1,4 +1,5 @@
 import { STEM_LABELS, type StemName } from "@banana/shared";
+import { normalize, readPeaks } from "./wave";
 
 export type MixerStatus = { kind: "loading"; loaded: number } | { kind: "ready" } | { kind: "failed"; message: string };
 
@@ -19,6 +20,8 @@ export class Mixer {
   playing = false;
   /** Length of the song in seconds; 0 until loaded. */
   duration = 0;
+  /** Each stem's waveform, from 0 to 1; empty until loaded. */
+  readonly peaks = new Map<StemName, Float32Array>();
 
   readonly stems: readonly StemName[];
   readonly #url: (stem: StemName) => string;
@@ -29,6 +32,8 @@ export class Mixer {
   #run: Run | null = null;
   /** Where playback stands while nothing plays. */
   #offset = 0;
+  /** Where a drag is pointing, until it ends. */
+  #scrub: number | null = null;
   #frame = 0;
 
   // The previews are 44.1 kHz, so decoding at that rate avoids resampling them into something larger.
@@ -44,8 +49,12 @@ export class Mixer {
     return () => this.#listeners.delete(listener);
   };
 
-  /** Current position in seconds. */
+  /** Position to show, in seconds: where the song is, or where a drag is pointing. */
   get position(): number {
+    return this.#scrub ?? this.#clock;
+  }
+
+  get #clock(): number {
     const run = this.#run;
     if (!run) return this.#offset;
     return Math.min(this.duration, run.from + Math.max(0, this.#ctx.currentTime - run.startedAt));
@@ -81,6 +90,8 @@ export class Mixer {
       this.status = { kind: "failed", message: failedMessage(this.stems.filter((s) => failed.includes(s))) };
     } else {
       this.duration = Math.max(...[...this.#buffers.values()].map((b) => b.duration));
+      for (const [stem, buffer] of this.#buffers) this.peaks.set(stem, readPeaks(buffer, this.duration));
+      normalize(this.peaks.values());
       this.status = { kind: "ready" };
     }
     this.#notify();
@@ -117,11 +128,19 @@ export class Mixer {
     else void this.play();
   }
 
+  /** Shows a new position without playing from it yet, so dragging doesn't stutter. `null` drops it; `seek` goes there. */
+  scrub(seconds: number | null): void {
+    if (this.status.kind !== "ready") return;
+    this.#scrub = seconds === null ? null : this.#clamp(seconds);
+    this.#notify();
+  }
+
   seek(seconds: number): void {
     if (this.status.kind !== "ready") return;
+    this.#scrub = null;
     const running = this.#run !== null;
     this.#stop();
-    this.#offset = Math.max(0, Math.min(this.duration, seconds));
+    this.#offset = this.#clamp(seconds);
     if (running) this.#start();
     this.#notify();
   }
@@ -132,6 +151,7 @@ export class Mixer {
     this.playing = false;
     this.#stop();
     this.#buffers.clear();
+    this.peaks.clear();
     this.#listeners.clear();
     void this.#ctx.close();
   }
@@ -160,7 +180,7 @@ export class Mixer {
   #stop(): void {
     const run = this.#run;
     if (!run) return;
-    this.#offset = this.position;
+    this.#offset = this.#clock;
     this.#run = null;
     const now = this.#ctx.currentTime;
     for (const { source, fade } of run.voices) {
@@ -183,6 +203,10 @@ export class Mixer {
     this.#notify();
     this.#frame = requestAnimationFrame(this.#tick);
   };
+
+  #clamp(seconds: number): number {
+    return Math.max(0, Math.min(this.duration, seconds));
+  }
 
   #notify(): void {
     for (const listener of [...this.#listeners]) listener();

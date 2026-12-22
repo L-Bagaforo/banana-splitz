@@ -14,7 +14,7 @@ class FakeContext {
   close = async () => {
     this.closed = true;
   };
-  decodeAudioData = async () => ({ duration: 100 });
+  decodeAudioData = async () => ({ duration: 100, length: 100, sampleRate: 1, numberOfChannels: 1, getChannelData: () => new Float32Array(100) });
   createGain() {
     const node = {
       gain: { value: 1, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
@@ -106,6 +106,20 @@ describe("Mixer playback", () => {
     expect(mixer.position).toBe(100);
     mixer.seek(-5);
     expect(mixer.position).toBe(0);
+  });
+
+  it("shows a drag without moving the sound until it ends", async () => {
+    const mixer = await ready();
+    await mixer.play();
+    ctx.currentTime = 5.02;
+    mixer.scrub(60);
+    expect(mixer.position).toBe(60);
+    expectInSync(0);
+    mixer.scrub(null);
+    expect(mixer.position).toBeCloseTo(5, 6);
+    mixer.scrub(70);
+    mixer.seek(70);
+    expectInSync(70);
   });
 
   it("does not start when paused before the audio is ready to play", async () => {
