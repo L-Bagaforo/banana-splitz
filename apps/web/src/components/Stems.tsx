@@ -5,6 +5,7 @@ import { formatSpan, formatTime, modelName, pad2, songTitle } from "@/lib/format
 import type { Mixer } from "@/lib/mixer";
 import { useMixer, useMixerValue } from "@/lib/useMixer";
 import { ErrorText } from "./ErrorText";
+import { StemToggle } from "./StemToggle";
 import { Waveform } from "./Waveform";
 
 export function Stems({ job }: { job: Job }) {
@@ -75,14 +76,21 @@ function Transport({ mixer }: { mixer: Mixer }) {
 
 function StemRow({ mixer, jobId, stem, number }: { mixer: Mixer; jobId: string; stem: StemName; number: number }) {
   const label = STEM_LABELS[stem];
+  const muted = useMixerValue(mixer, (m) => m.muted.has(stem));
+  const soloed = useMixerValue(mixer, (m) => m.soloed.has(stem));
+  const audible = useMixerValue(mixer, (m) => m.isAudible(stem));
   return (
-    <li className="grid grid-cols-[140px_minmax(0,1fr)_auto] items-center gap-7 border-b border-ink/18 py-4 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-3">
-      <span className="flex items-baseline gap-3.5">
+    <li className="grid grid-cols-[140px_minmax(0,1fr)_auto_auto] items-center gap-7 border-b border-ink/18 py-4 max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:gap-3">
+      <span className={`flex items-baseline gap-3.5 ${audible ? "" : "opacity-50"}`}>
         <span className="font-serif text-[15px] text-ink/55 italic">{pad2(number)}</span>
         <span className="label tracking-[0.3em] text-ink">{label}</span>
       </span>
-      <span className="flex max-sm:order-last max-sm:col-span-2">
+      <span className={`flex max-sm:order-last max-sm:col-span-3 ${audible ? "" : "opacity-25"}`}>
         <Waveform mixer={mixer} stem={stem} label={label} />
+      </span>
+      <span className="flex gap-2">
+        <StemToggle letter="M" label={`Mute ${label}`} on={muted} onToggle={() => mixer.toggleMute(stem)} />
+        <StemToggle letter="S" label={`Solo ${label}`} on={soloed} onToggle={() => mixer.toggleSolo(stem)} />
       </span>
       <a
         href={stemUrl(jobId, stem, "wav")}

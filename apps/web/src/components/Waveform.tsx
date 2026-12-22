@@ -6,6 +6,7 @@ import { useMixerValue } from "@/lib/useMixer";
 import { paintWave, peakBetween } from "@/lib/wave";
 
 const INK = "235, 227, 211";
+const AMBER = "233, 182, 107";
 
 /** How far each key moves, in seconds. */
 const KEYS: Record<string, number> = {
@@ -23,11 +24,13 @@ const KEYS: Record<string, number> = {
 export function Waveform({ mixer, stem, label }: { mixer: Mixer; stem: StemName; label: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ready = useMixerValue(mixer, (m) => m.status.kind === "ready");
+  const soloed = useMixerValue(mixer, (m) => m.soloed.has(stem));
   const seconds = useMixerValue(mixer, (m) => Math.floor(m.position));
 
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
+    const color = soloed ? AMBER : INK;
     let drawn = -1;
     const draw = (force: boolean) => {
       const played = mixer.duration > 0 ? mixer.position / mixer.duration : 0;
@@ -38,8 +41,8 @@ export function Waveform({ mixer, stem, label }: { mixer: Mixer; stem: StemName;
       const peaks = mixer.peaks.get(stem);
       paintWave(el, (_, x, next) => (peaks ? peakBetween(peaks, x, next) : 0), {
         played,
-        bright: `rgba(${INK}, 0.95)`,
-        dim: `rgba(${INK}, 0.38)`,
+        bright: `rgba(${color}, 0.95)`,
+        dim: `rgba(${color}, 0.38)`,
         playhead: `rgba(${INK}, 0.9)`,
       });
     };
@@ -51,7 +54,7 @@ export function Waveform({ mixer, stem, label }: { mixer: Mixer; stem: StemName;
       unsubscribe();
       ro.disconnect();
     };
-  }, [mixer, stem, ready]);
+  }, [mixer, stem, ready, soloed]);
 
   const timeAt = (e: PointerEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();

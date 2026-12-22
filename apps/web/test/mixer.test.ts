@@ -10,6 +10,7 @@ class FakeContext {
   destination = {};
   closed = false;
   sources: { startedAt: number; from: number; stoppedAt: number | null; onended: (() => void) | null }[] = [];
+  gains: { gain: { setTargetAtTime: ReturnType<typeof vi.fn> } }[] = [];
   resume = async () => {};
   close = async () => {
     this.closed = true;
@@ -20,6 +21,7 @@ class FakeContext {
       gain: { value: 1, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
       connect: (to: unknown) => to,
     };
+    this.gains.push(node);
     return node;
   }
   createBufferSource() {
@@ -150,6 +152,26 @@ describe("Mixer playback", () => {
     for (const s of old) s.onended?.();
     expect(mixer.playing).toBe(true);
     expectInSync(10);
+  });
+});
+
+describe("Mixer mute and solo", () => {
+  it("changes the volumes without restarting the song", async () => {
+    const mixer = await ready();
+    await mixer.play();
+    const playing = [...ctx.sources];
+    // The mixer makes one volume per stem, in order, before anything else.
+    const volumes = () => ctx.gains.slice(0, STEMS.length).map((g) => g.gain.setTargetAtTime.mock.lastCall?.[0]);
+    mixer.toggleSolo("drums");
+    mixer.toggleSolo("bass");
+    expect(volumes()).toEqual([0, 1, 1]);
+    mixer.toggleMute("drums");
+    expect(volumes()).toEqual([0, 0, 1]);
+    mixer.toggleSolo("drums");
+    mixer.toggleSolo("bass");
+    expect(volumes()).toEqual([1, 0, 1]);
+    expect(ctx.live).toEqual(playing);
+    expect(ctx.sources).toHaveLength(STEMS.length);
   });
 });
 

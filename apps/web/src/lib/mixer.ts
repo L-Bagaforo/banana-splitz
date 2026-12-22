@@ -1,4 +1,5 @@
 import { STEM_LABELS, type StemName } from "@banana/shared";
+import { isAudible } from "./audible";
 import { normalize, readPeaks } from "./wave";
 
 export type MixerStatus = { kind: "loading"; loaded: number } | { kind: "ready" } | { kind: "failed"; message: string };
@@ -23,10 +24,15 @@ export class Mixer {
   /** Each stem's waveform, from 0 to 1; empty until loaded. */
   readonly peaks = new Map<StemName, Float32Array>();
 
+  readonly muted = new Set<StemName>();
+  readonly soloed = new Set<StemName>();
+
   readonly stems: readonly StemName[];
   readonly #url: (stem: StemName) => string;
   readonly #ctx: AudioContext;
   readonly #buffers = new Map<StemName, AudioBuffer>();
+  /** One volume per stem, 1 or 0, that outlives the runs. */
+  readonly #volumes = new Map<StemName, GainNode>();
   readonly #listeners = new Set<() => void>();
   readonly #abort = new AbortController();
   #run: Run | null = null;
@@ -41,6 +47,11 @@ export class Mixer {
     this.stems = stems;
     this.#url = url;
     this.#ctx = ctx;
+    for (const stem of stems) {
+      const volume = ctx.createGain();
+      volume.connect(ctx.destination);
+      this.#volumes.set(stem, volume);
+    }
   }
 
   /** `listener` runs after every change, and on every animation frame while playing. */
@@ -145,6 +156,27 @@ export class Mixer {
     this.#notify();
   }
 
+  toggleMute(stem: StemName): void {
+    this.#flip(this.muted, stem);
+  }
+
+  toggleSolo(stem: StemName): void {
+    this.#flip(this.soloed, stem);
+  }
+
+  isAudible(stem: StemName): boolean {
+    return isAudible(stem, this.muted, this.soloed);
+  }
+
+  /** Changes only the volumes, so the song plays on; the short fade avoids a click. */
+  #flip(set: Set<StemName>, stem: StemName): void {
+    if (!set.delete(stem)) set.add(stem);
+    for (const [name, volume] of this.#volumes) {
+      volume.gain.setTargetAtTime(this.isAudible(name) ? 1 : 0, this.#ctx.currentTime, SMOOTH);
+    }
+    this.#notify();
+  }
+
   /** Stops the sound for good and lets go of the decoded audio. */
   dispose(): void {
     this.#abort.abort();
@@ -160,13 +192,13 @@ export class Mixer {
     const at = this.#ctx.currentTime + LEAD;
     const run: Run = { startedAt: at, from: this.#offset, voices: [] };
     let longest: AudioBufferSourceNode | null = null;
-    for (const buffer of this.#buffers.values()) {
+    for (const [stem, buffer] of this.#buffers) {
       const source = this.#ctx.createBufferSource();
       const fade = this.#ctx.createGain();
       source.buffer = buffer;
       fade.gain.value = 0;
       fade.gain.setTargetAtTime(1, at, SMOOTH);
-      source.connect(fade).connect(this.#ctx.destination);
+      source.connect(fade).connect(this.#volumes.get(stem)!);
       source.start(at, this.#offset);
       run.voices.push({ source, fade });
       if (buffer.duration === this.duration) longest = source;
