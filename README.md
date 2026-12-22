@@ -21,7 +21,9 @@ and ffmpeg and ffprobe on your PATH.
 - The web app (`apps/web`: Vite, React, Tailwind, shadcn/ui, TanStack Query, wouter) has three pages: Home (`/`),
   Split (`/split`) and Library (`/library`). On Split you drop a song into the drop zone or pick one with
   **Drop a song**, then follow its progress. The app polls the job list every 1.5 s while something is queued or running.
-  In Library, each finished song opens into six rows, each with a player for the MP3 preview and a **WAV ↓** download.
+  In Library, one finished song opens at a time. Its six stems play, pause and seek together from the MP3 previews.
+  Each stem has its waveform (click, drag or use the arrow keys to seek), mute and solo buttons,
+  and a button that downloads the WAV. With any solo on, only soloed stems are heard, and mute wins over solo.
   Vite proxies `/jobs` and `/health` to the API, so the browser only talks to one address.
 - `POST /jobs` takes one file (mp3, wav, flac, m4a or ogg, up to 150 MB and 10 minutes) and returns the job.
   `GET /jobs` lists all jobs and `GET /jobs/:id` returns one.

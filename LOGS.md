@@ -6,6 +6,22 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-22 14:04 PHT: Amber waveforms and a red for mute
+
+- Every stem waveform is amber. Soloing no longer changes its color, and stems you can't hear are dimmed.
+- Red `#D0604A` is a second accent, used only for mute. Solo stays amber.
+
+## 2026-12-22 13:50 PHT: Synced mixer, waveforms, mute and solo in the Library
+
+- All stems of a song play, pause and seek together on one Web Audio clock, from the existing MP3 previews.
+- One song is open at a time. Opening another closes it and frees its memory.
+- Each stem has its real waveform, plus mute and solo. Several stems can be soloed, and mute wins over solo.
+- Volume sliders and looping are out of scope.
+
+## 2026-12-22 13:50 PHT: Library and navigation layout
+
+The navigation bar and the Library are at most 1100px wide, with the page links in the exact centre. Song rows are about 800px wide. Home and Split keep their full width.
+
 ## 2026-12-22 13:11 PHT: Keep a decision log
 
 Project decisions are recorded in `LOGS.md` with a Philippine timestamp, a title and brief details. Entries before this one were filled in from past sessions, dated by when each decision was made.
@@ -37,6 +53,8 @@ Commits to the public GitHub repo use the GitHub noreply address.
 `.gitignore` also covers `.env.*` (except `.env.example`), `.claude/settings.local.json`, `*.tsbuildinfo` and `coverage/`.
 
 ## 2026-12-22 04:02 PHT: Dark editorial look, mixer features later
+
+**Status:** The look stays. Mute, solo and waveforms were added on 2026-12-22 13:50. A red for mute was added on 2026-12-22 14:04.
 
 The web app uses the "late-night listening room" look from `design/ui-sample.html`: near-black background, cream text, one amber accent, Bodoni Moda and Jost, thin lines. It ships with Part 1 features only. Mute, solo and waveforms come later.
 
