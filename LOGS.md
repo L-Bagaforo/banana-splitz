@@ -6,7 +6,15 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-23 05:23 PHT: The metronome's BPM can be changed
+
+- The BPM is adjusted with − and + buttons, the mouse wheel or by typing, from 30 to 300. It changes only the clicks, never the song's speed.
+- A changed BPM gives even clicks from the last detected downbeat, accented by the song's usual beats per bar. The detected BPM, or the reset button, returns to the real beats.
+- The change isn't saved, and ends when another song is opened.
+
 ## 2026-12-23 05:01 PHT: A metronome that follows the song's beats
+
+**Status:** Still applies, except that the BPM can now be changed by hand (2026-12-23 05:23).
 
 - Beat This! (MIT license) finds the beats in the full mix, after the guitar pass. It adds 1 to 2 seconds per song. The `[beats]` section of `worker/config.toml` turns it off.
 - Clicks follow the real beat times, not a fixed BPM, so they stay with a drifting tempo. The BPM is only shown.

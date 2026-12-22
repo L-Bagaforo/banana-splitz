@@ -1,5 +1,6 @@
 import { STEM_LABELS, type Beats, type StemName } from "@banana/shared";
 import { isAudible } from "./audible";
+import { detectedGrid, evenGrid, MAX_BPM, MIN_BPM, type Grid } from "./beatGrid";
 import { normalize, readPeaks } from "./wave";
 
 export type MixerStatus = { kind: "loading"; loaded: number } | { kind: "ready" } | { kind: "failed"; message: string };
@@ -37,6 +38,8 @@ export class Mixer {
   metronome = false;
   /** undefined until `loadBeats` is done, null if the song has none. */
   beats: Beats | null | undefined = undefined;
+  /** The tempo of the clicks if the user changed it; null follows the detected beats. */
+  customBpm: number | null = null;
 
   readonly stems: readonly StemName[];
   readonly #url: (stem: StemName) => string;
@@ -46,10 +49,15 @@ export class Mixer {
   readonly #volumes = new Map<StemName, GainNode>();
   /** The metronome's own volume, which mute and solo don't touch. */
   readonly #clickVolume: GainNode;
-  #downbeats = new Set<number>();
+  /** Where the clicks go. */
+  #grid: Grid = { times: [], accents: new Set() };
   /** Clicks that are scheduled or sounding. */
   readonly #clicks = new Set<Click>();
-  /** Index in `beats` of the next click to schedule. */
+  /** When the last click before a tempo change sounded, on the audio clock; -Infinity if none did in this run. */
+  #heardAt = -Infinity;
+  /** When the clicks were last started, on the audio clock. */
+  #clicksFrom = 0;
+  /** Index in the grid of the next click to schedule. */
   #nextBeat = 0;
   /** A silent sound whose end is the cue to schedule more clicks. */
   #cue: ConstantSourceNode | null = null;
@@ -141,7 +149,7 @@ export class Mixer {
     const beats = await fetchBeats(signal).catch(() => null);
     if (signal.aborted) return;
     this.beats = beats;
-    this.#downbeats = new Set(beats?.downbeats);
+    this.#layGrid();
     this.#notify();
   }
 
@@ -209,6 +217,28 @@ export class Mixer {
     this.#notify();
   }
 
+  /** The detected tempo, as shown; 0 without beats. */
+  get detectedBpm(): number {
+    return Math.round(this.beats?.bpm ?? 0);
+  }
+
+  /** The tempo of the clicks, as shown; 0 without beats. */
+  get bpm(): number {
+    return this.customBpm ?? this.detectedBpm;
+  }
+
+  /** Changes the tempo of the clicks, never the song's speed. `null` or the detected tempo follows the detected beats. */
+  setBpm(bpm: number | null): void {
+    if (!this.beats) return;
+    const wanted = bpm === null ? null : Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(bpm)));
+    const custom = wanted === this.detectedBpm ? null : wanted;
+    if (custom === this.customBpm) return;
+    this.customBpm = custom;
+    this.#layGrid();
+    this.#retimeClicks();
+    this.#notify();
+  }
+
   isAudible(stem: StemName): boolean {
     return isAudible(stem, this.muted, this.soloed);
   }
@@ -251,6 +281,7 @@ export class Mixer {
     // Also fires after `stop`, but by then this is no longer the current run.
     if (longest) longest.onended = () => this.#run === run && this.#end();
     this.#run = run;
+    this.#layGrid();
     this.#startClicks();
   }
 
@@ -272,9 +303,50 @@ export class Mixer {
   /** Clicks from the next beat on, if the song is playing and the metronome is on. */
   #startClicks(): void {
     if (!this.#run || !this.beats || !this.metronome) return;
-    const position = this.#clock;
-    const next = this.beats.beats.findIndex((beat) => beat >= position);
-    this.#nextBeat = next === -1 ? this.beats.beats.length : next;
+    this.#heardAt = -Infinity;
+    this.#clicksFrom = Math.max(this.#ctx.currentTime, this.#run.startedAt);
+    this.#nextBeat = this.#indexFrom(this.#clock);
+    this.#scheduleClicks();
+  }
+
+  #layGrid(): void {
+    if (!this.beats) return;
+    this.#grid = this.customBpm === null ? detectedGrid(this.beats) : evenGrid(this.beats, this.customBpm, this.#clock, this.duration);
+  }
+
+  /** Index in the grid of the first click at or after `position`. */
+  #indexFrom(position: number): number {
+    const i = this.#grid.times.findIndex((time) => time >= position);
+    return i === -1 ? this.#grid.times.length : i;
+  }
+
+  /** Moves on to a new grid while clicking, at most half a click early or late, so no click is doubled or lost. */
+  #retimeClicks(): void {
+    const run = this.#run;
+    if (!run || !this.metronome) return;
+    const now = this.#ctx.currentTime;
+    for (const click of this.#clicks) {
+      // One that is sounding, or about to, plays to its end.
+      if (click.at < now + LEAD) {
+        this.#heardAt = Math.max(this.#heardAt, click.at);
+      } else {
+        click.source.stop(now);
+        click.fade.disconnect();
+        this.#clicks.delete(click);
+      }
+    }
+
+    const { times, accents } = this.#grid;
+    const gap = 60 / this.bpm;
+    const earliest = this.#heardAt + gap / 2;
+    const at = (i: number) => run.startedAt + times[i]! - run.from;
+    this.#nextBeat = this.#indexFrom(this.#clock);
+    // A faster tempo can move a click that was about to sound to just before now. Play that one at once.
+    const passed = this.#nextBeat - 1;
+    if (passed >= 0 && at(passed) >= Math.max(earliest, this.#clicksFrom) && now - at(passed) < gap / 4) {
+      this.#click(now, accents.has(times[passed]!));
+    }
+    while (this.#nextBeat < times.length && at(this.#nextBeat) < earliest) this.#nextBeat++;
     this.#scheduleClicks();
   }
 
@@ -284,15 +356,15 @@ export class Mixer {
    */
   #scheduleClicks(): void {
     const run = this.#run;
-    const beats = this.beats?.beats;
-    if (!run || !beats) return;
+    if (!run) return;
+    const { times, accents } = this.#grid;
     const now = this.#ctx.currentTime;
-    for (; this.#nextBeat < beats.length; this.#nextBeat++) {
-      const beat = beats[this.#nextBeat]!;
+    for (; this.#nextBeat < times.length; this.#nextBeat++) {
+      const beat = times[this.#nextBeat]!;
       const at = run.startedAt + beat - run.from;
       if (at > now + LOOKAHEAD || beat >= this.duration) break;
       // A beat that has already passed, after the page froze for a moment, is left out rather than played late.
-      if (at >= now) this.#click(at, this.#downbeats.has(beat));
+      if (at >= now) this.#click(at, accents.has(beat));
     }
 
     const cue = this.#ctx.createConstantSource();
@@ -318,7 +390,7 @@ export class Mixer {
     source.connect(fade).connect(this.#clickVolume);
     source.onended = () => {
       fade.disconnect();
-      this.#clicks.delete(click);
+      if (this.#clicks.delete(click)) this.#heardAt = Math.max(this.#heardAt, at);
     };
     source.start(at);
     source.stop(at + CLICK.length);

@@ -7,7 +7,8 @@ import type { Mixer } from "@/lib/mixer";
 import { useMixer, useMixerValue } from "@/lib/useMixer";
 import { cn } from "@/lib/utils";
 import { ErrorText } from "./ErrorText";
-import { FillToggle, StemToggle } from "./StemToggle";
+import { Metronome } from "./Metronome";
+import { StemToggle } from "./StemToggle";
 import { Waveform } from "./Waveform";
 
 export function Stems({ job }: { job: Job }) {
@@ -72,21 +73,6 @@ function Transport({ mixer }: { mixer: Mixer }) {
         </>
       )}
     </div>
-  );
-}
-
-function Metronome({ mixer }: { mixer: Mixer }) {
-  const beats = useMixerValue(mixer, (m) => m.beats);
-  const on = useMixerValue(mixer, (m) => m.metronome);
-  return (
-    <span className="ml-auto flex items-center gap-4">
-      <span className="label text-ink/62 tabular-nums">{beats ? `${Math.round(beats.bpm)} BPM` : beats === null && "No beat found"}</span>
-      <FillToggle label="Metronome" on={on} disabled={!beats} onToggle={() => mixer.toggleMetronome()}>
-        <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4 fill-none stroke-current stroke-[1.25]">
-          <path d="M5.75 1.5h4.5l3 13H2.75zM3.6 10.75h8.8M8 10.75 12.75 3.5" />
-        </svg>
-      </FillToggle>
-    </span>
   );
 }
 

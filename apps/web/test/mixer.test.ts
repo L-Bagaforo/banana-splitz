@@ -340,6 +340,110 @@ describe("Mixer metronome", () => {
     expect(ctx.cues).toHaveLength(0);
   });
 
+  describe("with a changed tempo", () => {
+    const gaps = (times: number[]) => times.slice(1).map((t, i) => t - times[i]!);
+
+    it("clicks evenly from the last downbeat, with the usual accent", async () => {
+      const mixer = await withBeats();
+      mixer.toggleMetronome();
+      mixer.setBpm(120);
+      mixer.seek(13.7); // The downbeat before it is at 12.5.
+      await mixer.play();
+      ctx.advance(5);
+      const song = ctx.heard.map((t) => t - LEAD + 13.7);
+      expect(song[0]).toBeCloseTo(14, 5);
+      for (const gap of gaps(song)) expect(gap).toBeCloseTo(0.5, 5);
+      const accented = song.filter((_, i) => ctx.clicks[i]!.pitch > 1000);
+      expect(accented.map((t) => Number(t.toFixed(3)))).toEqual([14.5, 16.5, 18.5]);
+    });
+
+    it("counts from the new place after a seek", async () => {
+      const mixer = await withBeats();
+      mixer.toggleMetronome();
+      mixer.setBpm(90);
+      await mixer.play();
+      ctx.advance(1);
+      mixer.seek(40.5); // A downbeat.
+      const before = ctx.heard.length;
+      ctx.advance(1.5);
+      expect(ctx.heard.slice(before - 1).filter((t) => t >= 1.02)).toEqual([1.02, 1.686667, 2.353333]);
+    });
+
+    it("never doubles or drops a click while the tempo is scrolled up and down", async () => {
+      const mixer = await withBeats();
+      mixer.toggleMetronome();
+      mixer.seek(8.5);
+      await mixer.play();
+      let slowest = 60;
+      let fastest = 60;
+      for (let i = 0; i < 600; i++) {
+        mixer.setBpm(mixer.bpm + (i % 300 < 150 ? 1 : -1));
+        slowest = Math.min(slowest, mixer.bpm);
+        fastest = Math.max(fastest, mixer.bpm);
+        ctx.advance(0.043);
+      }
+      expect(fastest).toBeGreaterThan(200);
+      const apart = gaps(ctx.heard);
+      expect(ctx.heard.length).toBeGreaterThan(40);
+      expect(Math.min(...apart)).toBeGreaterThan(60 / fastest / 2);
+      for (const [i, gap] of apart.entries()) expect(gap, `after ${ctx.heard[i]}`).toBeLessThan((60 / slowest) * 1.5 + 0.02);
+      expect(ctx.sources).toHaveLength(STEMS.length);
+    });
+
+    it("lets a sounding click finish and cancels the pending one", async () => {
+      const mixer = await withBeats();
+      mixer.toggleMetronome();
+      await mixer.play();
+      ctx.advance(0.53);
+      mixer.setBpm(120);
+      expect(ctx.clicks[0]).toMatchObject({ cancelled: false, silenced: false });
+      ctx.advance(0.42); // The next click, at 1.02, is now scheduled.
+      mixer.setBpm(100);
+      expect(ctx.clicks[1]!.cancelled).toBe(true);
+      ctx.advance(1);
+      expect(ctx.heard).toEqual([0.52, 1.12, 1.72]);
+    });
+
+    it("goes back to the detected beats on reset, or at the detected tempo", async () => {
+      const mixer = await withBeats();
+      for (const back of [null, 60, 60.4]) {
+        mixer.setBpm(75);
+        expect(mixer.customBpm).toBe(75);
+        mixer.setBpm(back);
+        expect(mixer.customBpm).toBeNull();
+        expect(mixer.bpm).toBe(60);
+      }
+      mixer.setBpm(75);
+      mixer.toggleMetronome();
+      await mixer.play();
+      mixer.setBpm(null);
+      ctx.advance(2);
+      expect(ctx.heard).toEqual([0.52, 1.53]);
+    });
+
+    it("stays between 30 and 300, and never switches the metronome", async () => {
+      const mixer = await withBeats();
+      await mixer.play();
+      mixer.setBpm(5);
+      expect(mixer.bpm).toBe(30);
+      mixer.setBpm(999);
+      expect(mixer.bpm).toBe(300);
+      ctx.advance(2);
+      expect(mixer.metronome).toBe(false);
+      expect(ctx.clicks).toHaveLength(0);
+      mixer.toggleMetronome();
+      mixer.setBpm(80);
+      expect(mixer.metronome).toBe(true);
+    });
+
+    it("does nothing without beats", async () => {
+      const mixer = await ready();
+      await mixer.loadBeats(async () => null);
+      mixer.setBpm(100);
+      expect(mixer.customBpm).toBeNull();
+    });
+  });
+
   it("keeps clicking when every stem is muted", async () => {
     const mixer = await withBeats();
     const volume = ctx.gains[STEMS.length]!.gain.setTargetAtTime;
