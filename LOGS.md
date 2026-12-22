@@ -1,0 +1,125 @@
+# Decision log
+
+Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT, UTC+8).
+
+- Add new decisions at the top, using the format of the entries below.
+- Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
+- An entry without a **Status** line still applies.
+
+## 2026-12-22 13:11 PHT: Keep a decision log
+
+Project decisions are recorded in `LOGS.md` with a Philippine timestamp, a title and brief details. Entries before this one were filled in from past sessions, dated by when each decision was made.
+
+## 2026-12-22 05:46 PHT: The Split link returns to the song in progress
+
+Opening Split from the navigation shows the upload or song in progress. If several songs are waiting, it shows the one separating now. Once the song is finished and has been seen on the Done stage or opened in Library, the link goes back to an empty drop zone.
+
+## 2026-12-22 05:38 PHT: Split is one page with stages
+
+`/split` fades through drop, upload, loading, separating and done instead of using a page for each. The job id is in the address, so a refresh returns to the same song.
+
+## 2026-12-22 05:36 PHT: Drop zone, finish button and moving waveform
+
+- Files can be dropped only in the drop zone on `/split`.
+- When separation finishes, a button leads to the Library. There is no automatic redirect.
+- The hero waveform stays and reacts to the mouse.
+
+## 2026-12-22 05:25 PHT: Separate pages for Home, Split and Library
+
+The single page becomes Home (`/`), Split (`/split`) and Library (`/library`). On Home, a "Get started" button replaces the upload bar. The design stays consistent, and no extra features are added in this step.
+
+## 2026-12-22 04:54 PHT: Commits use a private email
+
+Commits to the public GitHub repo use the GitHub noreply address.
+
+## 2026-12-22 04:45 PHT: Ignore local env, build and settings files
+
+`.gitignore` also covers `.env.*` (except `.env.example`), `.claude/settings.local.json`, `*.tsbuildinfo` and `coverage/`.
+
+## 2026-12-22 04:02 PHT: Dark editorial look, mixer features later
+
+The web app uses the "late-night listening room" look from `design/ui-sample.html`: near-black background, cream text, one amber accent, Bodoni Moda and Jost, thin lines. It ships with Part 1 features only. Mute, solo and waveforms come later.
+
+## 2026-12-22 02:18 PHT: Overlap 2 for every song
+
+Overlap 2 and 4 sounded almost the same in a listening test, so the faster one is used. A 4:35 song took about 3 minutes at overlap 2 and 6 minutes at overlap 4. There is no automatic switch to a lighter setting for long songs.
+
+## 2026-12-22 02:02 PHT: Out-of-memory retry, 16-bit stems, no extra vocals model yet
+
+- If the GPU runs out of memory, BS-Roformer-SW retries once with chunk size 128 instead of 256.
+- Stems stay 16-bit WAV.
+- A dedicated vocals model waits until the new model has been judged on its own: one change at a time.
+
+## 2026-12-22 01:54 PHT: BS-Roformer-SW is the main model
+
+It replaces `htdemucs_6s`, whose vocals and guitar sounded watery or metallic. It fits in 6 GB of VRAM at full precision. About 7 minutes of processing per song is acceptable. `htdemucs_6s` stays downloaded as a fallback, and the model is switched by hand in `worker/config.toml`.
+
+## 2026-12-22 01:06 PHT: Progress and Demucs settings
+
+- Progress shows stage updates plus a chunk-based percentage. The hook stays in one place, and if it fails the job continues with stage updates only.
+- Demucs uses `shifts = 1` and segment 7, with segment 4 for the out-of-memory retry.
+
+## 2026-12-22 00:59 PHT: Part 1 covers upload, split and listen only
+
+The scope is reset to one goal: drop in a song, watch its progress, then play and download six stems.
+
+- Uploads can be mp3, wav, flac, m4a or ogg, up to 150 MB (was 100 MB) and 10 minutes.
+- Jobs run one at a time in an in-process queue.
+
+## 2026-12-21 00:06 PHT: Speed control and BPM correction
+
+**Status:** Not in the current app. Part 1 was scoped without it (2026-12-22 00:59).
+
+Speed is a percentage that works even when no BPM is detected. A wrong BPM can be corrected by typing it, and a "Beat 1 here" button lines up the click.
+
+## 2026-12-20 23:02 PHT: Changing the BPM changes the song's speed
+
+**Status:** Not in the current app. Part 1 was scoped without it (2026-12-22 00:59).
+
+Typing a BPM speeds up or slows down the song and keeps its pitch. The stretching happens live in the browser, so changes are immediate and the stems stay in sync.
+
+## 2026-12-20 15:07 PHT: A separator first, with a few simple extras
+
+**Status:** The extras are not in the current app. Part 1 was scoped without them (2026-12-22 00:59).
+
+The extras are a metronome with automatic BPM detection and manual entry, stem lanes reordered by dragging, and skip buttons. Section export was dropped for now.
+
+## 2026-12-20 14:36 PHT: Chain a RoFormer vocals model with htdemucs_6s
+
+**Status:** Replaced by BS-Roformer-SW, a single model for all six stems (2026-12-22 01:54).
+
+A RoFormer model would extract the vocals, then `htdemucs_6s` would split the rest.
+
+## 2026-12-20 13:36 PHT: Name and first color palette
+
+**Status:** The name stays. The colors were replaced by the dark editorial look (2026-12-22 04:02).
+
+The app is called Banana Splitz, with `#1E1E1E` for the body and `#FFEE8C` for accents.
+
+## 2026-12-20 13:29 PHT: Free software only
+
+No paid services. Free and open-source tools only.
+
+## 2026-12-20 13:18 PHT: Core architecture
+
+- A pnpm monorepo: React web app, Hono API, shared zod schemas and a Python 3.11 worker using `audio-separator`.
+- The API starts one worker process per job, and the web app polls for progress.
+- Each job is a folder in `data/jobs/` with a `job.json`.
+- Stems are WAV for download and 192 kbps MP3 for playback.
+- Splits are kept until deleted by hand, and listed in a Library page.
+
+## 2026-12-20 13:16 PHT: One user
+
+This is a personal project with a single user, the owner. That removes accounts, per-user ownership and rate limits.
+
+## 2026-12-20 13:14 PHT: Run and store everything on the owner's PC
+
+Modal and other cloud hosting are out. Files are stored on the local disk.
+
+## 2026-12-20 12:59 PHT: No database or authentication
+
+Both were first put off until later. The single-user decision (2026-12-20 13:16) then removed the need for authentication.
+
+## 2026-12-20 12:55 PHT: Six stems from uploaded files
+
+The stems are vocals, drums, bass, guitar, keys and other. Songs come from file uploads only, with no YouTube or other links, and are converted to 44.1 kHz WAV before separation.
