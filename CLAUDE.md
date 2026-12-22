@@ -40,3 +40,4 @@ Three parts: `apps/web` (React) → `apps/api` (Hono on Node) → `worker/` (Pyt
 - Relative imports in the API include the `.ts` extension.
 - The web look comes from `design/ui-sample.html`: near-black background, cream text, one amber accent, Bodoni Moda and Jost, 1px hairlines. Use the theme tokens and the `label` utility in `apps/web/src/index.css`.
 - Mute, solo, a synced mixer and waveforms are planned for a later part; add them only when asked.
+- When the user makes or changes a decision about the project (scope, design, architecture, model, tooling), add it to the top of the entries in `LOGS.md` in the same turn, following the rules at the top of that file. Get the Philippine time with `TZ=UTC-8 date '+%Y-%m-%d %H:%M'` in Git Bash, where `TZ=Asia/Manila` silently gives UTC. The repo is public, so leave out personal details.
