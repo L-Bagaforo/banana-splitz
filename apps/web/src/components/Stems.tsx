@@ -34,9 +34,16 @@ export function Stems({ job }: { job: Job }) {
               href={stemUrl(job.id, stem, "wav")}
               download
               aria-label={`Download ${STEM_LABELS[stem]} as WAV`}
-              className="label text-right text-ink/62 transition-colors duration-250 hover:text-ink"
+              title="Download WAV"
+              className="group grid size-9 place-items-center justify-self-end text-ink/62 transition-colors duration-250 hover:text-ink focus-visible:text-ink"
             >
-              WAV ↓
+              <svg
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+                className="size-4 fill-none stroke-current stroke-[2.5] transition-transform duration-250 motion-safe:group-hover:translate-y-0.5 motion-safe:group-focus-visible:translate-y-0.5"
+              >
+                <path d="M8 1.5v12M2.5 8.5 8 14l5.5-5.5" />
+              </svg>
             </a>
           </li>
         ))}
