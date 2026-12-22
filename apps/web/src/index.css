@@ -11,6 +11,8 @@
   --color-amber: #e9b66b;
   --font-serif: "Bodoni Moda Variable", "Didot", "Bodoni 72", Georgia, serif;
   --font-sans: "Jost Variable", "Futura", "Helvetica Neue", Arial, sans-serif;
+  /* The navigation bar and the Library share this width. */
+  --container-page: 1100px;
 }
 
 @layer base {
