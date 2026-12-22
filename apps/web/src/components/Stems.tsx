@@ -57,9 +57,7 @@ function Transport({ mixer }: { mixer: Mixer }) {
       ) : (
         <>
           <Button variant="round" size="icon" className="shrink-0" disabled={status.kind !== "ready"} onClick={() => mixer.toggle()} aria-label={playing ? "Pause" : "Play"}>
-            <svg viewBox="0 0 12 12" aria-hidden="true" className="size-3 fill-current">
-              {playing ? <path d="M2 1h3v10H2zM7 1h3v10H7z" /> : <path d="M2 1l9 5-9 5z" />}
-            </svg>
+            <PlayIcon playing={playing} />
           </Button>
           {status.kind === "loading" ? (
             <span role="status" className="label text-ink/62">
@@ -74,6 +72,22 @@ function Transport({ mixer }: { mixer: Mixer }) {
       )}
     </div>
   );
+}
+
+/** Two shapes that together make the triangle, and apart the two pause bars. They overlap a little to hide the seam. */
+function PlayIcon({ playing }: { playing: boolean }) {
+  const half = "absolute inset-0 bg-current transition-[clip-path] duration-280 ease-in-out motion-reduce:transition-none";
+  return (
+    <span aria-hidden="true" className="relative size-3">
+      <span className={half} style={{ clipPath: shape(playing ? "2 1, 5 1, 5 11, 2 11" : "2 1, 7 3.78, 7 8.22, 2 11") }} />
+      <span className={half} style={{ clipPath: shape(playing ? "7 1, 10 1, 10 11, 7 11" : "6.5 3.5, 11 6, 11 6, 6.5 8.5") }} />
+    </span>
+  );
+}
+
+/** Points on a 12 × 12 grid, as a CSS polygon. Both states need the same number of points to blend. */
+function shape(points: string): string {
+  return `polygon(${points.replace(/[\d.]+/g, (n) => `${(Number(n) / 12) * 100}%`)})`;
 }
 
 function StemRow({ mixer, jobId, stem, number }: { mixer: Mixer; jobId: string; stem: StemName; number: number }) {
