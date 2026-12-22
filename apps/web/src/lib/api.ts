@@ -23,6 +23,15 @@ export async function fetchBeats(jobId: string, signal: AbortSignal): Promise<Be
   return BeatsSchema.parse(await res.json());
 }
 
+/** DELETE /jobs/:id. A song that is already gone counts as deleted. Rejects with an Error whose message is for the page. */
+export async function requestDelete(jobId: string): Promise<void> {
+  const res = await fetch(`/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }).catch(() => null);
+  if (res?.status === 204 || res?.status === 404) return;
+  // The API explains every error as JSON, so anything else comes from the dev server's proxy.
+  const err = ApiErrorSchema.safeParse(await res?.json().catch(() => null));
+  throw new Error(err.success ? err.data.error : "Couldn't reach the API. Is `pnpm dev` running?");
+}
+
 export type UploadProgress = { loaded: number; total: number };
 
 /**

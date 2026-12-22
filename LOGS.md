@@ -6,6 +6,14 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-23 06:27 PHT: Songs can be deleted from the Library
+
+- Finished and failed songs have a Delete button. After a confirm box, the song's whole folder is removed for good, with no trash or undo.
+- Songs that are queued or being split can't be deleted.
+- If a file is in use, the song stays in the list, and deleting it again finishes the job.
+- Deleting the open song stops it first, and no other song opens in its place.
+- Red now also marks a hovered Delete button. The confirm box has no red.
+
 ## 2026-12-23 06:02 PHT: Changing the BPM changes the song's speed
 
 - The song and its clicks change speed together, and the pitch stays the same. The range is 50 to 150% of the detected BPM, and the speed is always shown, also at 100%.
@@ -38,6 +46,8 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 After BS-Roformer-SW, becruily's small guitar model runs on guitar, keys and other together, and replaces only the guitar stem. It sounded less watery in a listening test. It adds about 1 minute per song at overlap 2. If it fails, the first guitar is kept. The `[guitar]` section of `worker/config.toml` turns it off.
 
 ## 2026-12-22 14:04 PHT: Amber waveforms and a red for mute
+
+**Status:** Still applies, except that red also marks a hovered Delete button (2026-12-23 06:27).
 
 - Every stem waveform is amber. Soloing no longer changes its color, and stems you can't hear are dimmed.
 - Red `#D0604A` is a second accent, used only for mute. Solo stays amber.

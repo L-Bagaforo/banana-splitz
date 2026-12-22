@@ -17,7 +17,7 @@ export function Stems({ job }: { job: Job }) {
   return (
     <section aria-label={`Stems of ${songTitle(job.originalName)}`} className="pt-10 pb-16">
       <div className="mb-8 flex flex-wrap items-end gap-x-8 gap-y-4">
-        <h3 className="font-serif text-[clamp(32px,4vw,54px)] leading-none font-normal">
+        <h3 className="min-w-0 wrap-anywhere font-serif text-[clamp(32px,4vw,54px)] leading-none font-normal">
           {songTitle(job.originalName)} <em className="text-ink/62">— six stems</em>
         </h3>
         <div className="label ml-auto grid gap-2 text-right text-ink/62 max-sm:ml-0 max-sm:text-left">

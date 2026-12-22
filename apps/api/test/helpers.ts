@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,6 +28,27 @@ export async function makeWav(file: string, seconds: number, freq = 440): Promis
     { windowsHide: true },
   );
   return file;
+}
+
+/** Windows only: opens a file in another process, without sharing it, until the returned function is called. */
+export async function lockFile(file: string): Promise<() => Promise<void>> {
+  const script = "$f = [IO.File]::Open($env:LOCK_FILE, 'Open', 'Read', 'None'); 'locked'; [Console]::In.ReadLine() | Out-Null; $f.Close()";
+  const holder = spawn("powershell.exe", ["-NoProfile", "-Command", script], {
+    env: { ...process.env, LOCK_FILE: file },
+    stdio: ["pipe", "pipe", "inherit"],
+    windowsHide: true,
+  });
+  const exited = once(holder, "exit");
+  await Promise.race([
+    once(holder.stdout, "data"),
+    exited.then(() => {
+      throw new Error("Couldn't lock the file.");
+    }),
+  ]);
+  return async () => {
+    holder.stdin.end("\n");
+    await exited;
+  };
 }
 
 export interface FakeSeparatorOptions {

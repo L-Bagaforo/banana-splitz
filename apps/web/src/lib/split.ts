@@ -43,11 +43,18 @@ export function resolveSplit(input: SplitInput): { stage: SplitStage; goTo: stri
   return { stage: { kind: waiting ? "pending" : "drop" }, goTo: null };
 }
 
+/** A job from the list. The upload's own copy only counts until the list has loaded: after that, a missing song was deleted. */
+function findJob(id: string, { jobs, upload }: SplitInput): Job | undefined {
+  if (jobs) return jobs.find((j) => j.id === id);
+  return upload.kind === "finished" && upload.job.id === id ? upload.job : undefined;
+}
+
 /** The song to follow when the address names none. */
-function nextJob({ jobs = [], upload, unseen }: SplitInput, onlyUpload: boolean): Job | undefined {
+function nextJob(input: SplitInput, onlyUpload: boolean): Job | undefined {
+  const { jobs = [], upload, unseen } = input;
   if (upload.kind === "finished") {
-    const uploaded = jobs.find((j) => j.id === upload.job.id) ?? upload.job;
-    if (isActive(uploaded) || unseen.has(uploaded.id)) return uploaded;
+    const uploaded = findJob(upload.job.id, input);
+    if (uploaded && (isActive(uploaded) || unseen.has(uploaded.id))) return uploaded;
   }
   if (onlyUpload) return undefined;
   return (
@@ -57,14 +64,14 @@ function nextJob({ jobs = [], upload, unseen }: SplitInput, onlyUpload: boolean)
   );
 }
 
-function jobStage(id: string, { jobs, jobsFailed, upload }: SplitInput): SplitStage {
-  const justUploaded = upload.kind === "finished" && upload.job.id === id ? upload.job : undefined;
-  const job = jobs?.find((j) => j.id === id) ?? justUploaded;
+function jobStage(id: string, input: SplitInput): SplitStage {
+  const { jobs, jobsFailed, upload } = input;
+  const job = findJob(id, input);
   if (!job) {
     if (jobs) return { kind: "failed", message: "That song isn't in the library.", jobId: id };
     return { kind: jobsFailed ? "offline" : "pending" };
   }
   if (job.status === "done") return { kind: "done", job };
   if (job.status === "failed") return { kind: "failed", message: job.error ?? "Something went wrong.", jobId: id };
-  return { kind: justUploaded ? "loading" : "separating", job };
+  return { kind: upload.kind === "finished" && upload.job.id === id ? "loading" : "separating", job };
 }

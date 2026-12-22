@@ -26,7 +26,7 @@ Three parts: `apps/web` (React) → `apps/api` (Hono on Node) → `worker/` (Pyt
 
 **Job lifecycle** (`apps/api/src/jobs.ts`): the upload is streamed to disk, probed and converted to `input.wav` before `POST /jobs` answers; a rejected upload leaves no folder behind. The job then waits in an in-memory queue that runs one at a time, since there is one GPU. The worker writes the stems, then the API makes the MP3 previews. The queue doesn't survive a restart: `failInterruptedJobs` marks leftover jobs as failed.
 
-**Storage**: `FileJobStore` keeps jobs in memory and writes through to `data/jobs/{id}/job.json`. It reads the disk only at startup, so hand edits need an API restart. Files that no longer match `JobSchema` are skipped with a warning, so a new required field hides existing jobs unless it has a default.
+**Storage**: `FileJobStore` keeps jobs in memory and writes through to `data/jobs/{id}/job.json`. It reads the disk only at startup, so hand edits need an API restart. Files that no longer match `JobSchema` are skipped with a warning, so a new required field hides existing jobs unless it has a default. `delete` runs in the same per-job chain as the writes and removes `job.json` last, so a half-finished delete stays listed and can be retried.
 
 **Test seam**: `JobService` takes a `Separator`. `makeContext` in `apps/api/test/helpers.ts` wires the real app and store to a `FakeSeparator` and a temp data folder.
 
@@ -43,5 +43,5 @@ Three parts: `apps/web` (React) → `apps/api` (Hono on Node) → `worker/` (Pyt
 - Error messages reach the page as written: throw `UploadError`, `MediaError` or `SeparationFailed` (`SeparationError` in Python) with a plain sentence that says what to do.
 - Keep separation at fp32 (`use_autocast=False`): half precision gives NaN or silence on GTX 16-series cards.
 - Relative imports in the API include the `.ts` extension.
-- The web look comes from `design/ui-sample.html`: near-black background, cream text, one amber accent, a red (`--color-red`) used only for mute, Bodoni Moda and Jost, 1px hairlines. Use the theme tokens and the `label` utility in `apps/web/src/index.css`.
+- The web look comes from `design/ui-sample.html`: near-black background, cream text, one amber accent, a red (`--color-red`) used only for mute and a hovered Delete button, Bodoni Moda and Jost, 1px hairlines. Use the theme tokens and the `label` utility in `apps/web/src/index.css`.
 - When the user makes or changes a decision about the project (scope, design, architecture, model, tooling), add it to the top of the entries in `LOGS.md` in the same turn, following the rules at the top of that file. Get the Philippine time with `TZ=UTC-8 date '+%Y-%m-%d %H:%M'` in Git Bash, where `TZ=Asia/Manila` silently gives UTC. The repo is public, so leave out personal details. Keep the description precise, and short.

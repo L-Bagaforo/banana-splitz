@@ -11,6 +11,16 @@ import { receiveSingleFile, UploadError } from "./upload.ts";
 
 export const INTERRUPTED_MESSAGE = "Interrupted because the API restarted. Upload the song again to retry.";
 
+/** A delete that was refused or didn't finish. The message is shown on the page. */
+export class DeleteError extends Error {
+  constructor(
+    message: string,
+    readonly status: 404 | 409 | 500,
+  ) {
+    super(message);
+  }
+}
+
 export interface JobServiceDeps {
   store: JobStore;
   paths: JobPaths;
@@ -104,6 +114,22 @@ export class JobService {
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
       throw err;
     }
+  }
+
+  /** Delete a finished or failed job and its whole folder. Throws DeleteError if that isn't possible. */
+  async delete(id: string): Promise<void> {
+    const job = this.store.get(id);
+    if (!job) throw new DeleteError("Job not found.", 404);
+    if (job.status === "queued" || job.status === "running") {
+      throw new DeleteError("This song is still being split. Wait until it finishes, then delete it.", 409);
+    }
+    try {
+      await this.store.delete(id);
+    } catch (err) {
+      this.log.error(`Couldn't delete job ${id}:`, err);
+      throw new DeleteError("Some of this song's files are in use. Close anything using them, then try again.", 500);
+    }
+    this.log.info(`Job ${id} deleted (${job.originalName})`);
   }
 
   /** Run one job end to end. Never throws: failures are recorded on the job. */

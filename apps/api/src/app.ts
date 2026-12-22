@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import { Hono } from "hono";
 import { BeatsSchema, STEM_LABELS } from "@banana/shared";
 import { fileResponse } from "./files.ts";
-import type { JobService } from "./jobs.ts";
+import { DeleteError, type JobService } from "./jobs.ts";
 import { isJobId, isStemName, type JobPaths } from "./paths.ts";
 import { UploadError } from "./upload.ts";
 
@@ -28,6 +28,18 @@ export function createApp(jobs: JobService, paths: JobPaths): Hono {
   app.get("/jobs/:id", (c) => {
     const job = lookup(c.req.param("id"));
     return job ? c.json(job) : c.json({ error: "Job not found." }, 404);
+  });
+
+  app.delete("/jobs/:id", async (c) => {
+    try {
+      const id = c.req.param("id");
+      if (!isJobId(id)) throw new DeleteError("Job not found.", 404);
+      await jobs.delete(id);
+      return c.body(null, 204);
+    } catch (err) {
+      if (err instanceof DeleteError) return c.json({ error: err.message }, err.status);
+      throw err;
+    }
   });
 
   // Only files of a known job and a known stem are ever served.

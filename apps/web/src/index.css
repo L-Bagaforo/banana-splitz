@@ -4,13 +4,13 @@
 @import "@fontsource-variable/jost/index.css";
 
 /* "Late-night listening room": near-black warm brown, warm cream, one amber accent,
-   plus a red used only for mute.
+   plus a red used only for mute and for a hovered Delete.
    Secondary text is cream at ~62%, hints at ~55% (35% is too faint at 11px). */
 @theme {
   --color-bg: #0c0a08;
   --color-ink: #ebe3d3;
   --color-amber: #e9b66b;
-  /* Only for mute. */
+  /* Only for mute and for a hovered Delete. */
   --color-red: #d0604a;
   --font-serif: "Bodoni Moda Variable", "Didot", "Bodoni 72", Georgia, serif;
   --font-sans: "Jost Variable", "Futura", "Helvetica Neue", Arial, sans-serif;
@@ -58,6 +58,39 @@
 }
 .fade[data-leaving="true"] {
   opacity: 0;
+}
+
+/* The box of components/ConfirmDialog.tsx and the faded page behind it. `display` and `overlay` keep it there to fade out. */
+.confirm,
+.confirm::backdrop {
+  opacity: 0;
+  transition:
+    opacity 250ms ease-out,
+    display 250ms allow-discrete,
+    overlay 250ms allow-discrete;
+}
+.confirm::backdrop {
+  background: color-mix(in srgb, var(--color-bg) 70%, transparent);
+}
+.confirm:not([open]),
+.confirm:not([open])::backdrop {
+  pointer-events: none;
+}
+.confirm[open],
+.confirm[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .confirm[open],
+  .confirm[open]::backdrop {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confirm,
+  .confirm::backdrop {
+    transition: none;
+  }
 }
 
 /* The small three-bar level meter in the nav: slow while idle, fast while a song is being split. */
