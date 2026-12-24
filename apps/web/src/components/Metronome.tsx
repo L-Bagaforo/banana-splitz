@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Mixer } from "@/lib/mixer";
 import { useMixerValue } from "@/lib/useMixer";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,12 @@ export function Metronome({ mixer }: { mixer: Mixer }) {
   const [opened, setOpen] = useState(false);
   const open = opened && canSetBpm;
   const controls = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const step = (by: number) => {
+    // Leaving the field applies what is typed in it, which would undo a step made before that.
+    field.current?.blur();
+    mixer.setBpm(mixer.bpm + by);
+  };
   return (
     <div className="ml-auto flex items-center max-sm:w-full max-sm:justify-end">
       {beats && speedFailed && (
@@ -43,15 +49,15 @@ export function Metronome({ mixer }: { mixer: Mixer }) {
         className={cn("overflow-hidden transition-[width,opacity] duration-250 ease-out motion-reduce:transition-none", open ? "w-22" : "w-0 opacity-0")}
       >
         <div className="flex w-22 gap-2 pl-1">
-          <StepButton label="Lower the BPM" onStep={() => mixer.setBpm(mixer.bpm - 1)}>
+          <StepButton label="Lower the BPM" onStep={() => step(-1)}>
             <path d="M3.5 8h9" />
           </StepButton>
-          <StepButton label="Raise the BPM" onStep={() => mixer.setBpm(mixer.bpm + 1)}>
+          <StepButton label="Raise the BPM" onStep={() => step(1)}>
             <path d="M3.5 8h9M8 3.5v9" />
           </StepButton>
         </div>
       </div>
-      {beats ? <Tempo mixer={mixer} /> : <span className="label mr-4 ml-2 text-ink/62">{beats === null && "No beat found"}</span>}
+      {beats ? <Tempo mixer={mixer} field={field} /> : <span className="label mr-4 ml-2 text-ink/62">{beats === null && "No beat found"}</span>}
       <FillToggle label="Metronome" on={on} disabled={!beats} onToggle={() => mixer.toggleMetronome()}>
         <svg viewBox="0 0 16 16" aria-hidden="true" className={cn(icon, "size-4")}>
           <path d="M5.75 1.5h4.5l3 13H2.75zM3.6 10.75h8.8M8 10.75 12.75 3.5" />
@@ -100,14 +106,13 @@ function StepButton({ label, onStep, children }: { label: string; onStep: () => 
 }
 
 /** The speed and the BPM: scroll over the BPM, type in it, or use the up and down keys. Amber with a reset button once changed. */
-function Tempo({ mixer }: { mixer: Mixer }) {
+function Tempo({ mixer, field }: { mixer: Mixer; field: RefObject<HTMLInputElement | null> }) {
   const bpm = useMixerValue(mixer, (m) => m.bpm);
   const changed = useMixerValue(mixer, (m) => m.customBpm !== null);
   const percent = useMixerValue(mixer, (m) => Math.round(m.rate * 100));
   const enabled = useMixerValue(mixer, (m) => m.canSetBpm);
   /** What is being typed, or null while the field isn't in use. */
   const [draft, setDraft] = useState<string | null>(null);
-  const field = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLLabelElement>(null);
   const cancelled = useRef(false);
 

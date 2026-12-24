@@ -622,6 +622,31 @@ describe("Mixer loading", () => {
     expect(mixer.status.kind).toBe("ready");
   });
 
+  it("also fetches the beats again if that failed", async () => {
+    broken.add("drums");
+    const mixer = await ready();
+    const beats = { bpm: 60, beats: [1, 2], downbeats: [1] };
+    const fetchBeats = vi.fn(async () => beats).mockRejectedValueOnce(new Error("offline"));
+    await mixer.loadBeats(fetchBeats);
+
+    broken.clear();
+    await mixer.load();
+    expect(mixer.beats).toEqual(beats);
+    expect(fetchBeats).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't ask again for the beats of a song that has none", async () => {
+    broken.add("drums");
+    const mixer = await ready();
+    const fetchBeats = vi.fn(async () => null);
+    await mixer.loadBeats(fetchBeats);
+
+    broken.clear();
+    await mixer.load();
+    expect(mixer.beats).toBeNull();
+    expect(fetchBeats).toHaveBeenCalledTimes(1);
+  });
+
   it("stops the sound and closes the audio when disposed", async () => {
     const mixer = await ready();
     await mixer.play();

@@ -6,6 +6,12 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-24 07:02 PHT: The web components have tests
+
+- They use React Testing Library and jsdom, as dev dependencies of the web app only. Tests without components still run in Node.
+- They look at what the page shows and does, by role and label, without snapshots. Only the mixer, the network and the browser APIs that jsdom lacks are faked.
+- jsdom stays at version 29 for now, because newer ones need a newer Node 24 than 24.11.
+
 ## 2026-12-23 06:27 PHT: Songs can be deleted from the Library
 
 - Finished and failed songs have a Delete button. After a confirm box, the song's whole folder is removed for good, with no trash or undo.

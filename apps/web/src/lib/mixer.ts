@@ -50,6 +50,8 @@ export class Mixer {
   metronome = false;
   /** undefined until `loadBeats` is done, null if the song has none. */
   beats: Beats | null | undefined = undefined;
+  /** Set if the beats couldn't be fetched, which isn't the same as a song without any. */
+  #retryBeats: (() => Promise<void>) | null = null;
   /** The tempo if the user changed it, which also changes the song's speed; null is the song's own. */
   customBpm: number | null = null;
   /** Whether the pitch corrector is missing or broke, so the song only plays at its own speed. */
@@ -172,9 +174,10 @@ export class Mixer {
     return this.#corrector?.delay ?? 0;
   }
 
-  /** Fetches and decodes the stems that aren't loaded yet, so it also serves as "try again". */
+  /** Fetches and decodes the stems that aren't loaded yet, so it also serves as "try again", for failed beats too. */
   async load(): Promise<void> {
     const { signal } = this.#abort;
+    void this.#retryBeats?.();
     this.status = { kind: "loading", loaded: this.#buffers.size };
     this.#notify();
 
@@ -243,7 +246,12 @@ export class Mixer {
   /** Separate from `load`, so slow or missing beats never hold up the stems. */
   async loadBeats(fetchBeats: (signal: AbortSignal) => Promise<Beats | null>): Promise<void> {
     const { signal } = this.#abort;
-    const beats = await fetchBeats(signal).catch(() => null);
+    this.beats = undefined;
+    this.#retryBeats = null;
+    const beats = await fetchBeats(signal).catch(() => {
+      this.#retryBeats = () => this.loadBeats(fetchBeats);
+      return null;
+    });
     if (signal.aborted) return;
     this.beats = beats;
     if (beats) this.#grid = detectedGrid(beats);
