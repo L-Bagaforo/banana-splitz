@@ -6,6 +6,19 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-25 12:02 PHT: A loop can be moved as a whole
+
+- Dragging the shaded part moves it, and it keeps its number of beats. A drag that starts anywhere else still makes a new loop.
+- ‹ and › buttons in the play bar move it by one beat, or by 0.1 s in a song without beats.
+
+## 2026-12-25 11:40 PHT: Dragging over a waveform loops that part
+
+- All stems repeat it, from beat to beat and at least one beat long. − and + buttons move each end by a beat, because on a long song a beat is only a pixel or so wide.
+- Dragging no longer scrubs through the song. Clicks and the arrow keys seek; a click outside the loop ends it.
+- Songs without beats loop without snapping, at least 0.5 s.
+- The browser repeats the audio itself, so there is no gap. A 3 ms fade at both ends stops the pops, which most repeats of a bass had.
+- The loop isn't saved, and downloads don't change. Out of scope: dragging a loop's edges, zooming, and exporting a loop.
+
 ## 2026-12-24 07:02 PHT: The web components have tests
 
 - They use React Testing Library and jsdom, as dev dependencies of the web app only. Tests without components still run in Node.

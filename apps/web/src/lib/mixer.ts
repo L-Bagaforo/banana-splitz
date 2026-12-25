@@ -1,6 +1,7 @@
 import { STEM_LABELS, type Beats, type StemName } from "@banana/shared";
 import { isAudible } from "./audible";
 import { bpmRange, detectedGrid, type Grid } from "./beatGrid";
+import { beatsIn, dragLoop, isInside, isSame, keepInside, loopBetween, moveEdge, SAME, shiftLoop, snapPoints, type Loop, type LoopEdge } from "./loop";
 import { loadPitchCorrector, type PitchCorrector } from "./pitchCorrector";
 import { normalize, readPeaks } from "./wave";
 
@@ -10,6 +11,10 @@ export type MixerStatus = { kind: "loading"; loaded: number } | { kind: "ready" 
 const LEAD = 0.02;
 /** Time constant, in seconds, of the short fades that keep starts and stops from clicking. */
 const SMOOTH = 0.003;
+/** Seconds of the fades at both ends of a loop. Without them, most repeats of a bass pop. */
+const LOOP_FADE = 0.003;
+/** Samples per second of those fades, which need no more. */
+const FADE_RATE = 8000;
 /** Browsers change a playback rate only at the start of a block of this many samples. */
 const BLOCK = 128;
 /** Metronome clicks are scheduled at most this far ahead, in seconds. */
@@ -18,14 +23,15 @@ const LOOKAHEAD = 0.1;
 const CHECK_EVERY = 0.025;
 const CLICK = { pitch: 1000, downbeatPitch: 1600, length: 0.05, volume: 0.5 };
 
-/** From `at` on the audio clock, the song is heard from `from` song seconds, at `rate`. */
+/** From `at` on the audio clock, the song is heard from `from` song seconds, at `rate`. Repeats of a loop count on, past its end. */
 type Leg = { at: number; from: number; rate: number };
 
 /**
  * One stretch of playback, from a start or a seek until the next pause, seek or end.
  * A new speed adds a leg, so `legs` has at least one, in order; the last ones may still be to come.
+ * `loop` is what the sources repeat by themselves; changing it takes a new run.
  */
-type Run = { legs: Leg[]; voices: { source: AudioBufferSourceNode; fade: GainNode }[] };
+type Run = { legs: Leg[]; loop: Loop | null; voices: { source: AudioBufferSourceNode; fade: GainNode }[] };
 
 /**
  * Plays the stems of one song together on a single AudioContext clock.
@@ -46,6 +52,13 @@ export class Mixer {
 
   readonly muted = new Set<StemName>();
   readonly soloed = new Set<StemName>();
+
+  /** The part that repeats. While there is one, the position is always inside it. */
+  loop: Loop | null = null;
+  /** The loop that a drag is pointing out, until it ends. */
+  selection: Loop | null = null;
+  /** What to add to the volume of the mix during one pass of the loop. */
+  #loopFades: AudioBuffer | null = null;
 
   metronome = false;
   /** undefined until `loadBeats` is done, null if the song has none. */
@@ -85,8 +98,9 @@ export class Mixer {
   readonly #downbeatTone: GainNode;
   /** When the clicks that may still be cancelled start, ascending. */
   #scheduled: number[] = [];
-  /** Index in the grid of the next click to schedule. */
+  /** Index in the grid of the next click to schedule, and how often the loop has repeated by then. */
   #nextBeat = 0;
+  #nextPass = 0;
   #clicking = false;
   /** Without a pitch corrector: a silent sound whose end is the cue to schedule more clicks. */
   #cue: ConstantSourceNode | null = null;
@@ -96,8 +110,6 @@ export class Mixer {
   #run: Run | null = null;
   /** Where playback stands while nothing plays. */
   #offset = 0;
-  /** Where a drag is pointing, until it ends. */
-  #scrub: number | null = null;
   #frame = 0;
 
   // The previews are 44.1 kHz, so decoding at that rate avoids resampling them into something larger.
@@ -150,23 +162,25 @@ export class Mixer {
     return () => this.#listeners.delete(listener);
   };
 
-  /** Position to show, in seconds: where the song is, or where a drag is pointing. */
+  /** Where the song is, in seconds. */
   get position(): number {
-    return this.#scrub ?? this.#clock;
-  }
-
-  get #clock(): number {
     const run = this.#run;
     if (!run) return this.#offset;
-    const now = this.#ctx.currentTime;
-    const leg = run.legs.findLast((l) => l.at <= now) ?? run.legs[0]!;
-    return Math.min(this.duration, leg.from + Math.max(0, now - leg.at) * leg.rate);
+    const played = this.#played(run);
+    return run.loop ? played - passes(played, run.loop) * lengthOf(run.loop) : Math.min(this.duration, played);
   }
 
-  /** When `position` is heard, on the audio clock. */
-  #timeOf(position: number, { legs }: Run): number {
-    const leg = legs.findLast((l) => l.from <= position) ?? legs[0]!;
-    return leg.at + (position - leg.from) / leg.rate;
+  /** Like the position, but repeats of a loop count on, past its end. */
+  #played({ legs }: Run): number {
+    const now = this.#ctx.currentTime;
+    const leg = legs.findLast((l) => l.at <= now) ?? legs[0]!;
+    return leg.from + Math.max(0, now - leg.at) * leg.rate;
+  }
+
+  /** When `played` is reached, on the audio clock. */
+  #timeOf(played: number, { legs }: Run): number {
+    const leg = legs.findLast((l) => l.from <= played) ?? legs[0]!;
+    return leg.at + (played - leg.from) / leg.rate;
   }
 
   /** Seconds from a stem's sound being played to it being heard. */
@@ -289,21 +303,118 @@ export class Mixer {
     else void this.play();
   }
 
-  /** Shows a new position without playing from it yet, so dragging doesn't stutter. `null` drops it; `seek` goes there. */
-  scrub(seconds: number | null): void {
+  /** Goes to a place in the song. Outside the loop, that ends the loop. */
+  seek(seconds: number): void {
     if (this.status.kind !== "ready") return;
-    this.#scrub = seconds === null ? null : this.#clamp(seconds);
+    const to = this.#clamp(seconds);
+    if (this.loop && !isInside(to, this.loop)) this.loop = null;
+    this.#moveTo(to);
+  }
+
+  /** Goes on from `position`, with the loop as it is now. */
+  #moveTo(position: number): void {
+    const running = this.#run !== null;
+    this.#stop();
+    this.#offset = position;
+    if (running) this.#start();
     this.#notify();
   }
 
-  seek(seconds: number): void {
+  /** The loop to show: the one being dragged, or else the one that plays. */
+  get shownLoop(): Loop | null {
+    return this.selection ?? this.loop;
+  }
+
+  /** How many beats the shown loop has; 0 without a loop or beats. */
+  get loopBeats(): number {
+    return this.shownLoop && this.beats ? beatsIn(this.shownLoop, this.beats.beats) : 0;
+  }
+
+  /** Shows the loop for a drag between two places, snapped to the beats, while the song plays on as it was. */
+  selectLoop(from: number, to: number): void {
     if (this.status.kind !== "ready") return;
-    this.#scrub = null;
-    const running = this.#run !== null;
-    this.#stop();
-    this.#offset = this.#clamp(seconds);
-    if (running) this.#start();
+    const next = loopBetween(from, to, this.#snapPoints, this.duration);
+    if (this.selection?.start === next.start && this.selection.end === next.end) return;
+    this.selection = next;
     this.#notify();
+  }
+
+  /** Shows the loop as moved by a drag of `seconds`, on the beats, while the old one plays on. */
+  dragLoop(seconds: number): void {
+    if (!this.loop) return;
+    const next = dragLoop(this.loop, seconds, this.#snapPoints, this.duration);
+    // Back where it was, there is nothing to apply, so the song won't restart either.
+    this.selection = isSame(next, this.loop) ? null : next;
+    this.#notify();
+  }
+
+  /** Ends the drag: the song repeats what it pointed out, from its start. */
+  applySelection(): void {
+    const loop = this.selection;
+    this.selection = null;
+    if (loop) this.#setLoop(loop);
+  }
+
+  /** Ends the drag without a change. */
+  cancelSelection(): void {
+    this.selection = null;
+    this.#notify();
+  }
+
+  /** Moves one end of the loop by `by` beats, or by tenths of a second without beats. */
+  moveLoop(edge: LoopEdge, by: number): void {
+    if (!this.loop) return;
+    this.#changeLoop(this.loop, moveEdge(this.loop, edge, by, this.#snapPoints, this.duration));
+  }
+
+  /** Moves the whole loop by `by` beats, or by tenths of a second without beats. */
+  shiftLoop(by: number): void {
+    if (this.loop) this.#changeLoop(this.loop, shiftLoop(this.loop, by, this.#snapPoints, this.duration));
+  }
+
+  /** Keeps the place in the song if it can. Nothing to restart for when the loop can't move any further. */
+  #changeLoop(from: Loop, to: Loop): void {
+    if (!isSame(from, to)) this.#setLoop(to, this.position);
+  }
+
+  /** Plays on from here without repeating. */
+  clearLoop(): void {
+    if (!this.loop) return;
+    const { position } = this;
+    this.loop = null;
+    this.#moveTo(position);
+  }
+
+  get #snapPoints(): number[] | null {
+    return snapPoints(this.beats?.beats, this.duration);
+  }
+
+  /** Goes on from `position`, or from the start of the loop without one or if that is outside of it. */
+  #setLoop({ start, end }: Loop, position?: number): void {
+    // Whole samples that every stem has, so the stems and the position can't drift apart, however often it repeats.
+    const { sampleRate } = this.#ctx;
+    const shortest = Math.min(...[...this.#buffers.values()].map((b) => b.duration));
+    const loop = {
+      start: Math.round(start * sampleRate) / sampleRate,
+      end: Math.min(Math.round(end * sampleRate), Math.floor(shortest * sampleRate)) / sampleRate,
+    };
+    if (loop.start < loop.end) {
+      this.loop = loop;
+      this.#loopFades = this.#makeFades(lengthOf(loop));
+      this.#moveTo(position === undefined ? loop.start : keepInside(position, loop));
+    } else this.#notify();
+  }
+
+  /** 0, which changes nothing, except close to both ends, where it goes to -1 and so silences the mix. */
+  #makeFades(length: number): AudioBuffer {
+    // One sample more, so the loop never ends after it.
+    const buffer = this.#ctx.createBuffer(1, Math.ceil(length * FADE_RATE) + 1, FADE_RATE);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      const toEnd = Math.max(0, Math.min(i / FADE_RATE, length - i / FADE_RATE));
+      if (toEnd < LOOP_FADE) data[i] = -(1 + Math.cos((Math.PI * toEnd) / LOOP_FADE)) / 2;
+    }
+    return buffer;
   }
 
   toggleMute(stem: StemName): void {
@@ -410,19 +521,36 @@ export class Mixer {
     const at = this.#ctx.currentTime + LEAD;
     const { rate } = this;
     const heardAt = at + this.#delay;
-    const run: Run = { legs: [{ at: heardAt, from: this.#offset, rate }], voices: [] };
+    const run: Run = { legs: [{ at: heardAt, from: this.#offset, rate }], loop: this.loop, voices: [] };
     let longest: AudioBufferSourceNode | null = null;
     for (const [stem, buffer] of this.#buffers) {
       const source = this.#ctx.createBufferSource();
       const fade = this.#ctx.createGain();
       source.buffer = buffer;
       source.playbackRate.value = rate;
+      if (run.loop) {
+        source.loopStart = run.loop.start;
+        source.loopEnd = run.loop.end;
+        source.loop = true;
+      }
       source.connect(fade).connect(this.#volumes.get(stem)!);
       source.start(at, this.#offset);
       run.voices.push({ source, fade });
       if (buffer.duration === this.duration) longest = source;
     }
-    // Also fires after `stop`, but by then this is no longer the current run.
+    if (run.loop) {
+      // Repeats together with the stems, at any speed, so the fades need no scheduling.
+      const source = this.#ctx.createBufferSource();
+      const fade = this.#ctx.createGain();
+      source.buffer = this.#loopFades;
+      source.playbackRate.value = rate;
+      source.loopEnd = lengthOf(run.loop);
+      source.loop = true;
+      source.connect(fade).connect(this.#mix.gain);
+      source.start(at, Math.max(0, this.#offset - run.loop.start));
+      run.voices.push({ source, fade });
+    }
+    // Never fires while a loop repeats. Also fires after `stop`, but by then this is no longer the current run.
     if (longest) longest.onended = () => this.#run === run && this.#endAfterDelay(run);
     this.#gate.gain.setTargetAtTime(1, heardAt, SMOOTH);
     this.#run = run;
@@ -433,7 +561,7 @@ export class Mixer {
   #stop(): void {
     const run = this.#run;
     if (!run) return;
-    this.#offset = this.#clock;
+    this.#offset = this.position;
     this.#run = null;
     this.#stopClicks();
     const now = this.#ctx.currentTime;
@@ -449,7 +577,8 @@ export class Mixer {
   /** Clicks from the next beat on, if the song is playing and the metronome is on. */
   #startClicks(): void {
     if (!this.#run || !this.beats || !this.metronome) return;
-    this.#nextBeat = this.#indexFrom(this.#clock);
+    this.#nextBeat = this.#indexFrom(this.position);
+    this.#nextPass = this.#run.loop ? passes(this.#played(this.#run), this.#run.loop) : 0;
     this.#clicking = true;
     // Stopping may have closed it.
     this.#clickVolume.gain.cancelScheduledValues(this.#ctx.currentTime);
@@ -459,7 +588,7 @@ export class Mixer {
 
   /** Index in the grid of the first click at or after `position`. */
   #indexFrom(position: number): number {
-    const i = this.#grid.times.findIndex((time) => time >= position);
+    const i = this.#grid.times.findIndex((time) => time >= position - SAME);
     return i === -1 ? this.#grid.times.length : i;
   }
 
@@ -475,12 +604,23 @@ export class Mixer {
     this.#scheduled = this.#scheduled.filter((at) => at >= now);
     // No further than a change of speed takes to be heard, so a scheduled click is never in the wrong place.
     const until = now + Math.min(LOOKAHEAD, this.#delay || LOOKAHEAD);
-    for (; this.#nextBeat < times.length; this.#nextBeat++) {
+    const { loop } = run;
+    // A beat at the end of the loop is the one at its start.
+    const end = loop ? loop.end - SAME : this.duration;
+    const inTime = (i: number) => i < times.length && times[i]! < end;
+    for (;;) {
+      if (!inTime(this.#nextBeat)) {
+        const first = loop ? this.#indexFrom(loop.start) : times.length;
+        if (!inTime(first)) break;
+        this.#nextBeat = first;
+        this.#nextPass++;
+      }
       const beat = times[this.#nextBeat]!;
-      const at = this.#timeOf(beat, run);
-      if (at > until || beat >= this.duration) break;
+      const at = this.#timeOf(loop ? beat + this.#nextPass * lengthOf(loop) : beat, run);
+      if (at > until) break;
       // A beat that has already passed, after the page froze for a moment, is left out rather than played late.
       if (at >= now) this.#click(at, accents.has(beat));
+      this.#nextBeat++;
     }
 
     if (this.#corrector && !this.speedFailed) return;
@@ -553,6 +693,11 @@ export class Mixer {
     for (const listener of [...this.#listeners]) listener();
   }
 }
+
+const lengthOf = ({ start, end }: Loop) => end - start;
+
+/** How often the loop has repeated once `played` is reached. */
+const passes = (played: number, loop: Loop) => Math.max(0, Math.floor((played - loop.start) / lengthOf(loop)));
 
 function failedMessage(stems: StemName[]): string {
   const names = stems.map((s) => STEM_LABELS[s]);

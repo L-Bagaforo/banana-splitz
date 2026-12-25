@@ -15,6 +15,8 @@ Banana Splitz splits a song into six stems on the owner's own PC. It has a singl
 
 There is no linter and no Python test suite. `BANANA_API_PORT` and `BANANA_DATA_DIR` override the port and the data folder.
 
+- When reporting infomation to me, be extremely concise and sacrifice grammar for the sake of concision. 
+
 ## Architecture
 
 Three parts: `apps/web` (React) → `apps/api` (Hono on Node) → `worker/` (Python, one process per job).

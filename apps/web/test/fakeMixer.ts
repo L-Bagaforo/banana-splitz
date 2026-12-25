@@ -3,6 +3,7 @@ import { act } from "@testing-library/react";
 import { vi } from "vitest";
 import { isAudible } from "../src/lib/audible";
 import { bpmRange } from "../src/lib/beatGrid";
+import { beatsIn, dragLoop, isInside, isSame, loopBetween, moveEdge, shiftLoop, snapPoints, type Loop, type LoopEdge } from "../src/lib/loop";
 import type { Mixer, MixerStatus } from "../src/lib/mixer";
 
 export const BEATS: Beats = { bpm: 120, beats: [0, 0.5, 1, 1.5], downbeats: [0] };
@@ -18,6 +19,8 @@ export class FakeMixer {
   peaks = new Map<StemName, Float32Array>();
   muted = new Set<StemName>();
   soloed = new Set<StemName>();
+  loop: Loop | null = null;
+  selection: Loop | null = null;
   metronome = false;
   beats: Beats | null | undefined = undefined;
   customBpm: number | null = null;
@@ -33,9 +36,9 @@ export class FakeMixer {
   load = vi.fn(async () => {});
   loadBeats = vi.fn(async () => {});
   dispose = vi.fn();
-  scrub = vi.fn();
   seek = vi.fn((seconds: number) => {
     this.position = Math.max(0, Math.min(this.duration, seconds));
+    if (this.loop && !isInside(this.position, this.loop)) this.loop = null;
     this.#notify();
   });
 
@@ -66,6 +69,49 @@ export class FakeMixer {
   }
   toggleMetronome() {
     this.metronome = !this.metronome;
+    this.#notify();
+  }
+
+  get #points() {
+    return snapPoints(this.beats?.beats, this.duration);
+  }
+  get shownLoop() {
+    return this.selection ?? this.loop;
+  }
+  get loopBeats() {
+    return this.shownLoop && this.beats ? beatsIn(this.shownLoop, this.beats.beats) : 0;
+  }
+  selectLoop(from: number, to: number) {
+    this.selection = loopBetween(from, to, this.#points, this.duration);
+    this.#notify();
+  }
+  dragLoop(seconds: number) {
+    if (!this.loop) return;
+    const next = dragLoop(this.loop, seconds, this.#points, this.duration);
+    this.selection = isSame(next, this.loop) ? null : next;
+    this.#notify();
+  }
+  applySelection() {
+    if (!this.selection) return;
+    this.loop = this.selection;
+    this.selection = null;
+    this.position = this.loop.start;
+    this.#notify();
+  }
+  shiftLoop(by: number) {
+    if (this.loop) this.loop = shiftLoop(this.loop, by, this.#points, this.duration);
+    this.#notify();
+  }
+  cancelSelection() {
+    this.selection = null;
+    this.#notify();
+  }
+  moveLoop(edge: LoopEdge, by: number) {
+    if (this.loop) this.loop = moveEdge(this.loop, edge, by, this.#points, this.duration);
+    this.#notify();
+  }
+  clearLoop() {
+    this.loop = null;
     this.#notify();
   }
 

@@ -22,11 +22,13 @@ and ffmpeg and ffprobe on your PATH.
   Split (`/split`) and Library (`/library`). On Split you drop a song into the drop zone or pick one with
   **Drop a song**, then follow its progress. The app polls the job list every 1.5 s while something is queued or running.
   In Library, one finished song opens at a time. Its six stems play, pause and seek together from the MP3 previews.
-  Each stem has its waveform (click, drag or use the arrow keys to seek), mute and solo buttons,
+  Each stem has its waveform (click or use the arrow keys to seek), mute and solo buttons,
   and a button that downloads the WAV. With any solo on, only soloed stems are heard, and mute wins over solo.
   The metronome button clicks on the song's own beats, higher on the first beat of each bar.
   The BPM next to it can be changed (arrow for − and +, mouse wheel, or type it). That changes the speed
   of the song too, from 50 to 150%, and keeps its pitch. Downloads stay at the original speed.
+  Drag over a waveform to repeat that part, from beat to beat. Drag the shaded part to move it.
+  In the play bar, − and + move each end by a beat, and ‹ and › move the whole loop by a beat. The × there, Escape on a waveform or a click outside the loop ends it. Without beats, the loop doesn't snap.
   **Delete** removes a song and its files from the PC for good, after a confirmation.
   Vite proxies `/jobs` and `/health` to the API, so the browser only talks to one address.
 - `POST /jobs` takes one file (mp3, wav, flac, m4a or ogg, up to 150 MB and 10 minutes) and returns the job.

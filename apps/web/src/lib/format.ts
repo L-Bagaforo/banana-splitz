@@ -6,6 +6,12 @@ export function formatTime(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** 42.13 → "0:42.1" */
+export function formatTenths(seconds: number): string {
+  const tenths = Math.round(seconds * 10);
+  return `${formatTime(tenths / 10)}.${tenths % 10}`;
+}
+
 /** 116 → "1 min 56 s", 42 → "42 s" */
 export function formatSpan(seconds: number): string {
   const s = Math.round(seconds);

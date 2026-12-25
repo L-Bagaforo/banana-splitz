@@ -10,13 +10,20 @@ class FakeContext {
   sampleRate = 44100;
   destination = {};
   closed = false;
-  sources: { startedAt: number; from: number; rates: { at: number; rate: number }[]; stoppedAt: number | null; onended: (() => void) | null }[] = [];
+  /** The stems, and apart from them the fades of a loop. */
+  sources: FakeContext["all"] = [];
+  fades: FakeContext["all"] = [];
+  all: { buffer: unknown; startedAt: number; from: number; rates: { at: number; rate: number }[]; loop: boolean; loopStart: number; loopEnd: number; stoppedAt: number | null; onended: (() => void) | null }[] = [];
   gains: { gain: { setTargetAtTime: ReturnType<typeof vi.fn> } }[] = [];
   resume = async () => {};
   close = async () => {
     this.closed = true;
   };
   decodeAudioData = async () => ({ duration: 100, length: 100, sampleRate: 1, numberOfChannels: 1, getChannelData: () => new Float32Array(100) });
+  createBuffer(_: number, length: number, sampleRate: number) {
+    const data = new Float32Array(length);
+    return { fades: true, sampleRate, getChannelData: () => data };
+  }
   createGain() {
     const node = {
       /** The tone that plays into it, if any. */
@@ -42,7 +49,7 @@ class FakeContext {
   }
   createBufferSource() {
     const source = {
-      buffer: null,
+      buffer: null as unknown,
       startedAt: -1,
       from: -1,
       rates: [] as { at: number; rate: number }[],
@@ -52,10 +59,14 @@ class FakeContext {
         },
         setValueAtTime: (rate: number, at: number) => source.rates.push({ at, rate }),
       },
+      loop: false,
+      loopStart: 0,
+      loopEnd: 0,
       stoppedAt: null as number | null,
       onended: null as (() => void) | null,
       connect: (to: unknown) => to,
-      start(at: number, from: number) {
+      start: (at: number, from: number) => {
+        ((source.buffer as { fades?: boolean }).fades ? this.fades : this.sources).push(source);
         source.startedAt = at;
         source.from = from;
       },
@@ -63,7 +74,6 @@ class FakeContext {
         source.stoppedAt = at;
       },
     };
-    this.sources.push(source);
     return source;
   }
   createDelay() {
@@ -166,7 +176,8 @@ function heardAt(time: number): number {
     const until = time - DELAY;
     // Rates change only at the start of a block of 128 samples.
     const steps = s.rates.map(({ at, rate }) => ({ rate, at: Math.max(s.startedAt, (Math.ceil((at * 44100) / 128) * 128) / 44100) }));
-    return steps.reduce((sum, { at, rate }, i) => sum + Math.max(0, Math.min(until, steps[i + 1]?.at ?? Infinity) - at) * rate, s.from);
+    const position = steps.reduce((sum, { at, rate }, i) => sum + Math.max(0, Math.min(until, steps[i + 1]?.at ?? Infinity) - at) * rate, s.from);
+    return s.loop && position >= s.loopEnd ? s.loopStart + ((position - s.loopStart) % (s.loopEnd - s.loopStart)) : position;
   });
   expect(new Set(played).size).toBe(1);
   return played[0]!;
@@ -209,20 +220,6 @@ describe("Mixer playback", () => {
     expect(mixer.position).toBe(0);
   });
 
-  it("shows a drag without moving the sound until it ends", async () => {
-    const mixer = await ready();
-    await mixer.play();
-    ctx.currentTime = 5.02;
-    mixer.scrub(60);
-    expect(mixer.position).toBe(60);
-    expectInSync(0);
-    mixer.scrub(null);
-    expect(mixer.position).toBeCloseTo(5, 6);
-    mixer.scrub(70);
-    mixer.seek(70);
-    expectInSync(70);
-  });
-
   it("does not start when paused before the audio is ready to play", async () => {
     const mixer = await ready();
     const starting = mixer.play();
@@ -251,6 +248,234 @@ describe("Mixer playback", () => {
     for (const s of old) s.onended?.();
     expect(mixer.playing).toBe(true);
     expectInSync(10);
+  });
+});
+
+describe("Mixer loop", () => {
+  // Uneven, and off the sample grid, as in a real song.
+  const beats = Array.from({ length: 190 }, (_, i) => 0.3 + i * 0.5123 + (i % 3) * 0.0077);
+  const downbeats = beats.filter((_, i) => i % 4 === 0);
+  const SAMPLE = 1 / 44100;
+
+  async function looping(from = 20, to = 28, bpm: number | null = null) {
+    const mixer = await correctable();
+    await mixer.loadBeats(async () => ({ bpm: 117, beats, downbeats }));
+    mixer.setBpm(bpm);
+    mixer.selectLoop(beats[from]! + 0.1, beats[to]! - 0.1);
+    mixer.applySelection();
+    return mixer;
+  }
+
+  it("repeats every stem from the same samples, starting at its first beat", async () => {
+    const mixer = await looping();
+    expect(mixer.playing).toBe(false);
+    expect(mixer.position).toBe(mixer.loop!.start);
+    expect(mixer.loopBeats).toBe(8);
+    await mixer.play();
+    expectInSync(mixer.loop!.start);
+    for (const s of ctx.live) {
+      expect([s.loop, s.loopStart, s.loopEnd]).toEqual([true, mixer.loop!.start, mixer.loop!.end]);
+      expect(Math.abs(s.loopStart - beats[20]!)).toBeLessThanOrEqual(SAMPLE);
+      expect(Math.abs(s.loopEnd - beats[28]!)).toBeLessThanOrEqual(SAMPLE);
+      expect((s.loopStart * 44100) % 1).toBeCloseTo(0, 5);
+    }
+  });
+
+  it("fades at both ends of the loop, in step with the stems", async () => {
+    const mixer = await looping(20, 24, 59);
+    await mixer.play();
+    ctx.advance(3);
+    mixer.seek(12);
+    mixer.setBpm(150);
+    const [first, second] = ctx.fades;
+    expect(first!.stoppedAt).toBe(ctx.sources[0]!.stoppedAt);
+    const { start, end } = mixer.loop!;
+    expect(second!.startedAt).toBe(ctx.live[0]!.startedAt);
+    expect(second!.rates).toEqual(ctx.live[0]!.rates);
+    expect(second!.from).toBeCloseTo(12 - start, 9);
+    expect([second!.loop, second!.loopStart, second!.loopEnd]).toEqual([true, 0, end - start]);
+    const buffer = second!.buffer as ReturnType<FakeContext["createBuffer"]>;
+    const data = buffer.getChannelData();
+    const at = (seconds: number) => data[Math.round(seconds * buffer.sampleRate)]!;
+    expect([at(0), at(0.004), at(1), at(end - start - 0.004)]).toEqual([-1, 0, 0, 0]);
+    expect(at(end - start)).toBeCloseTo(-1, 2);
+    mixer.clearLoop();
+    expect(ctx.fades).toHaveLength(2);
+  });
+
+  it("plays on as it was during a drag, then goes to the loop", async () => {
+    const mixer = await looping();
+    mixer.clearLoop();
+    mixer.seek(50);
+    await mixer.play();
+    mixer.selectLoop(10, 15);
+    expect(mixer.shownLoop).toBe(mixer.selection);
+    mixer.cancelSelection();
+    expect(mixer.shownLoop).toBeNull();
+    expectInSync(50);
+    mixer.selectLoop(10, 15);
+    mixer.applySelection();
+    expect(mixer.selection).toBeNull();
+    expectInSync(mixer.loop!.start);
+  });
+
+  it.each([null, 59, 175])("keeps the position and the clicks on the sound over hundreds of repeats at %s BPM", async (bpm) => {
+    const mixer = await looping(20, 24, bpm);
+    mixer.toggleMetronome();
+    await mixer.play();
+    const { start, end } = mixer.loop!;
+    for (let i = 0; i < 1500; i++) {
+      ctx.advance(0.37);
+      // On either side of the repeat, a rounding error can make the two differ by a whole loop.
+      const apart = Math.abs(mixer.position - heardAt(ctx.currentTime));
+      expect(Math.min(apart, end - start - apart)).toBeLessThan(1e-4);
+      expect(mixer.position).toBeGreaterThanOrEqual(start - 1e-6);
+      expect(mixer.position).toBeLessThanOrEqual(end);
+    }
+    const passes = ((ctx.currentTime - 0.12) * mixer.rate) / (end - start);
+    expect(passes).toBeGreaterThan(100);
+    // Four clicks per repeat, none doubled where the last beat is also the first.
+    expect(Math.abs(ctx.heard.length - passes * 4)).toBeLessThan(2);
+    ctx.heard.forEach((at, i) => {
+      const apart = Math.abs(heardAt(at) - beats[20 + (i % 4)]!);
+      expect(Math.min(apart, end - start - apart)).toBeLessThan(1e-3);
+    });
+    expect(ctx.sources).toHaveLength(STEMS.length);
+  });
+
+  it("stays on the sound when the speed changes in the middle, also close to the repeat", async () => {
+    const mixer = await looping(20, 24);
+    mixer.toggleMetronome();
+    await mixer.play();
+    const { start, end } = mixer.loop!;
+    for (let i = 0; i < 400; i++) {
+      mixer.setBpm(80 + ((i * 7) % 90));
+      ctx.advance(0.193);
+      const apart = Math.abs(mixer.position - heardAt(ctx.currentTime));
+      expect(Math.min(apart, end - start - apart)).toBeLessThan(1e-4);
+    }
+    const gaps = ctx.heard.slice(1).map((at, i) => at - ctx.heard[i]!);
+    expect(Math.min(...gaps)).toBeGreaterThan(0.5 / 1.5 - 0.02);
+    expect(Math.max(...gaps)).toBeLessThan(0.53 / 0.67 + 0.02);
+  });
+
+  it("keeps the place in the loop through a pause, and clicks on after it", async () => {
+    const mixer = await looping(20, 24);
+    mixer.toggleMetronome();
+    await mixer.play();
+    ctx.advance(10);
+    mixer.pause();
+    const { position } = mixer;
+    expect(position).toBeGreaterThan(mixer.loop!.start);
+    expect(position).toBeLessThan(mixer.loop!.end);
+    const before = ctx.heard.length;
+    await mixer.play();
+    expectInSync(position);
+    ctx.advance(5);
+    expect(ctx.heard.length - before).toBeGreaterThanOrEqual(9);
+  });
+
+  it("stays when seeking inside it, and ends when seeking outside", async () => {
+    const mixer = await looping();
+    await mixer.play();
+    mixer.seek(12);
+    expect(mixer.loop).not.toBeNull();
+    expectInSync(12);
+    mixer.seek(40);
+    expect(mixer.loop).toBeNull();
+    expectInSync(40);
+    expect(ctx.live.every((s) => !s.loop)).toBe(true);
+  });
+
+  it("plays on from the same place when removed, to the end of the song", async () => {
+    const mixer = await looping(20, 24);
+    await mixer.play();
+    ctx.advance(9);
+    const { position } = mixer;
+    mixer.clearLoop();
+    expectInSync(position);
+    expect(ctx.live.every((s) => !s.loop)).toBe(true);
+    ctx.advance(5.12);
+    expect(mixer.position).toBeCloseTo(position + 5, 6);
+  });
+
+  it("moves an end without losing the place, unless that is outside now", async () => {
+    const mixer = await looping(20, 24);
+    await mixer.play();
+    ctx.advance(0.12 + 1.8);
+    const { position } = mixer;
+    mixer.moveLoop("end", 1);
+    expect(mixer.loopBeats).toBe(5);
+    expectInSync(position);
+    mixer.moveLoop("end", -3);
+    expect(mixer.loopBeats).toBe(2);
+    expectInSync(mixer.loop!.start);
+    // At its shortest, there is nothing to restart for.
+    mixer.moveLoop("end", -1);
+    const playing = ctx.live;
+    mixer.moveLoop("end", -1);
+    expect(mixer.loopBeats).toBe(1);
+    expect(ctx.live).toEqual(playing);
+  });
+
+  it("moves as a whole by a beat without losing the place, unless that is outside now", async () => {
+    const mixer = await looping(20, 24);
+    await mixer.play();
+    ctx.advance(0.12 + 1);
+    const { position } = mixer;
+    mixer.shiftLoop(1);
+    expect(mixer.loop!.start).toBeCloseTo(beats[21]!, 4);
+    expect(mixer.loop!.end).toBeCloseTo(beats[25]!, 4);
+    expectInSync(position);
+    expect(ctx.live[0]!.loopStart).toBe(mixer.loop!.start);
+    mixer.shiftLoop(5);
+    expectInSync(mixer.loop!.start);
+    expect(mixer.loopBeats).toBe(4);
+    // At the start of the song, there is nothing to restart for.
+    mixer.shiftLoop(-100);
+    const playing = ctx.live;
+    mixer.shiftLoop(-1);
+    expect(mixer.loop!.start).toBe(0);
+    expect(ctx.live).toEqual(playing);
+  });
+
+  it("plays the old loop while it is dragged, then the moved one, and doesn't restart if it ends up where it was", async () => {
+    const mixer = await looping(20, 24);
+    await mixer.play();
+    const playing = ctx.live;
+    const { loop } = mixer;
+    mixer.dragLoop(2);
+    expect(mixer.shownLoop!.start).toBeCloseTo(beats[24]!, 4);
+    expect(mixer.loop).toBe(loop);
+    mixer.dragLoop(0.1);
+    expect(mixer.shownLoop).toBe(loop);
+    mixer.applySelection();
+    expect(ctx.live).toEqual(playing);
+    mixer.dragLoop(2);
+    mixer.applySelection();
+    expect(mixer.loopBeats).toBe(4);
+    expect(mixer.loop!.start).toBeCloseTo(beats[24]!, 4);
+    expectInSync(mixer.loop!.start);
+  });
+
+  it("can reach the end of the song, and works without beats", async () => {
+    const mixer = await ready();
+    await mixer.loadBeats(async () => null);
+    mixer.selectLoop(97.25, 200);
+    mixer.applySelection();
+    expect(mixer.loop).toEqual({ start: 97.25, end: 100 });
+    expect(mixer.loopBeats).toBe(0);
+    await mixer.play();
+    ctx.advance(0.02 + 3);
+    expect(mixer.position).toBeCloseTo(97.5, 6);
+    expect(mixer.playing).toBe(true);
+  });
+
+  it("does nothing before the song has loaded", () => {
+    const mixer = make();
+    mixer.selectLoop(1, 2);
+    mixer.applySelection();
+    expect(mixer.loop).toBeNull();
   });
 });
 

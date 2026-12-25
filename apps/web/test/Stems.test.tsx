@@ -104,40 +104,182 @@ describe("Waveform", () => {
     const { mixer } = show();
     mixer.ready(100);
     fireEvent.pointerDown(wave(), at(100));
-    expect(mixer.scrub).toHaveBeenLastCalledWith(25);
     expect(mixer.seek).not.toHaveBeenCalled();
+    // A hand is never quite still.
+    fireEvent.pointerMove(wave(), at(103));
     fireEvent.pointerUp(wave(), at(100));
-    expect(mixer.seek).toHaveBeenCalledWith(25);
+    expect(mixer.seek.mock.calls).toEqual([[25]]);
+    expect(mixer.loop).toBeNull();
     expect(wave("Drums").getAttribute("aria-valuetext")).toBe("0:25 of 1:40");
   });
 
-  it("follows a drag, and moves the song once at its end", () => {
+  /** Beats every 5 s, so 10 px apart. */
+  const withBeats = () => {
     const { mixer } = show();
     mixer.ready(100);
-    fireEvent.pointerDown(wave(), at(100));
-    fireEvent.pointerMove(wave(), at(150));
-    fireEvent.pointerMove(wave(), at(200));
-    expect(mixer.scrub.mock.calls.map(([to]) => to)).toEqual([25, 50, 75]);
-    fireEvent.pointerUp(wave(), at(210));
-    expect(mixer.seek.mock.calls).toEqual([[80]]);
+    mixer.become({ beats: { bpm: 12, beats: Array.from({ length: 20 }, (_, i) => i * 5), downbeats: [0] } });
+    return mixer;
+  };
+  const drag = (from: number, to: number) => {
+    fireEvent.pointerDown(wave(), at(from));
+    fireEvent.pointerMove(wave(), at(to));
+    fireEvent.pointerUp(wave(), at(to));
+  };
+  const loopText = () => screen.getByRole("group", { name: "Loop" }).textContent;
+
+  it("loops what is dragged over, snapped to the beats, once the drag ends", () => {
+    const mixer = withBeats();
+    expect(loopText()).toBe("Drag a wave to loop");
+    fireEvent.pointerDown(wave(), at(101));
+    fireEvent.pointerMove(wave(), at(152));
+    expect(loopText()).toBe("0:25.00:50.05 beats");
+    expect(mixer.loop).toBeNull();
+    fireEvent.pointerMove(wave(), at(82));
+    expect(mixer.selection).toEqual({ start: 15, end: 25 });
+    fireEvent.pointerUp(wave(), at(82));
+    expect(mixer.loop).toEqual({ start: 15, end: 25 });
+    expect(loopText()).toBe("0:15.00:25.02 beats");
+    expect(mixer.position).toBe(15);
+    expect(mixer.seek).not.toHaveBeenCalled();
   });
 
-  it("ignores moving without a press, other buttons, and a drag the browser takes over", () => {
+  it("stays a drag when the pointer comes back to where it started", () => {
+    const mixer = withBeats();
+    fireEvent.pointerDown(wave(), at(101));
+    fireEvent.pointerMove(wave(), at(152));
+    fireEvent.pointerUp(wave(), at(101));
+    expect(mixer.seek).not.toHaveBeenCalled();
+    expect(mixer.loop).toEqual({ start: 25, end: 30 });
+  });
+
+  it("keeps the loop when clicked inside it, and ends it when clicked outside", () => {
+    const mixer = withBeats();
+    drag(100, 150);
+    drag(120, 120);
+    expect(mixer.position).toBe(35);
+    expect(mixer.loop).not.toBeNull();
+    drag(200, 200);
+    expect(mixer.position).toBe(75);
+    expect(mixer.loop).toBeNull();
+    expect(loopText()).toBe("Drag a wave to loop");
+  });
+
+  it("stays in the loop with the keys, and removes it with Escape", () => {
+    const mixer = withBeats();
+    drag(100, 150);
+    for (const [key, to] of [["ArrowRight", 30], ["PageDown", 25], ["PageUp", 25], ["End", 25], ["Home", 25]] as const) {
+      fireEvent.keyDown(wave(), { key });
+      expect(mixer.position).toBe(to);
+    }
+    expect(mixer.loop).not.toBeNull();
+    fireEvent.keyDown(wave(), { key: "Escape" });
+    expect(mixer.loop).toBeNull();
+  });
+
+  it("drops a drag on Escape, or when the browser takes it over, and keeps the old loop", () => {
+    const mixer = withBeats();
+    drag(100, 150);
+    const { loop } = mixer;
+    for (const end of [() => fireEvent.keyDown(wave(), { key: "Escape" }), () => fireEvent.pointerCancel(wave(), at(220))]) {
+      fireEvent.pointerDown(wave(), at(170));
+      fireEvent.pointerMove(wave(), at(220));
+      expect(mixer.selection).not.toBeNull();
+      end();
+      fireEvent.pointerMove(wave(), at(230));
+      fireEvent.pointerUp(wave(), at(230));
+      expect(mixer.selection).toBeNull();
+      expect(mixer.loop).toBe(loop);
+    }
+    expect(mixer.seek).not.toHaveBeenCalled();
+  });
+
+  it("moves the loop when that is dragged, either way, and shows it can be grabbed", () => {
+    const mixer = withBeats();
+    drag(100, 150);
+    const move = (to: number) => fireEvent.pointerMove(wave(), at(to));
+    move(200);
+    expect(wave().style.cursor).toBe("");
+    move(130);
+    expect(wave().style.cursor).toBe("grab");
+    fireEvent.pointerDown(wave(), at(130));
+    move(151);
+    expect(wave().style.cursor).toBe("grabbing");
+    expect(loopText()).toBe("0:35.01:00.05 beats");
+    expect(mixer.loop).toEqual({ start: 25, end: 50 });
+    fireEvent.pointerUp(wave(), at(151));
+    expect(mixer.loop).toEqual({ start: 35, end: 60 });
+    expect(wave().style.cursor).toBe("grab");
+    drag(130, 90);
+    expect(mixer.loop).toEqual({ start: 15, end: 40 });
+    expect(mixer.seek).not.toHaveBeenCalled();
+    // Started next to it, a drag still makes a new one.
+    drag(200, 220);
+    expect(mixer.loop).toEqual({ start: 75, end: 85 });
+  });
+
+  it("can grab a loop that is too narrow to hit, and drops the move on Escape", () => {
     const { mixer } = show();
     mixer.ready(100);
+    mixer.become({ beats: { bpm: 120, beats: Array.from({ length: 200 }, (_, i) => i / 2), downbeats: [0] } });
+    drag(100, 104); // 25 to 27 s, 4 px wide.
+    fireEvent.pointerDown(wave(), at(107));
+    fireEvent.pointerMove(wave(), at(127));
+    expect(mixer.selection).toEqual({ start: 35, end: 37 });
+    fireEvent.keyDown(wave(), { key: "Escape" });
+    fireEvent.pointerUp(wave(), at(127));
+    expect(mixer.loop).toEqual({ start: 25, end: 27 });
+  });
+
+  it("has buttons that move the whole loop by a beat", () => {
+    const mixer = withBeats();
+    drag(100, 150);
+    fireEvent.click(button("Move the loop later"), { detail: 0 });
+    expect(mixer.loop).toEqual({ start: 30, end: 55 });
+    fireEvent.click(button("Move the loop earlier"), { detail: 0 });
+    fireEvent.click(button("Move the loop earlier"), { detail: 0 });
+    expect(mixer.loop).toEqual({ start: 20, end: 45 });
+  });
+
+  it("has buttons that move each end by a beat, and one that removes the loop", () => {
+    const mixer = withBeats();
+    drag(100, 150);
+    const step = (name: string) => fireEvent.click(button(name), { detail: 0 });
+    step("Start the loop earlier");
+    step("End the loop later");
+    expect(mixer.loop).toEqual({ start: 20, end: 55 });
+    step("Start the loop later");
+    step("End the loop earlier");
+    expect(mixer.loop).toEqual({ start: 25, end: 50 });
+    fireEvent.click(button("Remove the loop"), { detail: 0 });
+    expect(mixer.loop).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Loop" }));
+  });
+
+  it("shows the length in seconds for a song without beats", () => {
+    const { mixer } = show();
+    mixer.ready(100);
+    mixer.become({ beats: null });
+    drag(101, 121);
+    expect(loopText()).toBe("0:25.50:35.510.0 s");
+  });
+
+  it("ignores moving without a press, and other buttons", () => {
+    const mixer = withBeats();
     fireEvent.pointerMove(wave(), at(150));
     fireEvent.pointerDown(wave(), { ...at(150), button: 2 });
-    expect(mixer.scrub).not.toHaveBeenCalled();
-    fireEvent.pointerDown(wave(), at(150));
-    fireEvent.pointerCancel(wave(), at(150));
-    expect(mixer.scrub).toHaveBeenLastCalledWith(null);
+    fireEvent.pointerMove(wave(), at(200));
+    fireEvent.pointerUp(wave(), at(200));
+    expect(mixer.selection).toBeNull();
+    expect(mixer.loop).toBeNull();
     expect(mixer.seek).not.toHaveBeenCalled();
   });
 
   it("does nothing when clicked before the song has loaded", () => {
     const { mixer } = show();
-    fireEvent.pointerDown(wave(), at(150));
-    expect(mixer.scrub).not.toHaveBeenCalled();
+    drag(150, 150);
+    drag(100, 150);
+    expect(mixer.seek).not.toHaveBeenCalled();
+    expect(mixer.loop).toBeNull();
   });
 
   it.each([

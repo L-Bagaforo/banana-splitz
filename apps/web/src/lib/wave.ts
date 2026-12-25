@@ -25,8 +25,14 @@ const ENV = envelope(900);
 /** Height (0..1) of the bar at `x` (0..1) when nothing moves. */
 export const restHeight = (x: number): number => ENV[Math.floor(x * ENV.length)] ?? 0;
 
-/** Colors for a wave with a playhead at `played` (0..1): bars up to it are bright, the rest dim. */
-export type Playback = { played: number; bright: string; dim: string; playhead: string };
+/**
+ * Colors for a wave with a playhead at `played` (0..1): bars up to it are bright, the rest dim.
+ * A `loop` (both 0..1) is shaded, with a line at each end, and the bars outside of it fade.
+ */
+export type Playback = { played: number; bright: string; dim: string; playhead: string; loop?: { from: number; to: number; shade: string; edge: string } | undefined };
+
+/** How much of a bar's color is left outside the loop. */
+const OUTSIDE = 0.4;
 
 /**
  * Draw the whole wave. `height` gets the bar's index and the stretch it covers,
@@ -44,6 +50,16 @@ export function paintWave(canvas: HTMLCanvasElement, height: (bar: number, x: nu
   if (canvas.height !== ph) canvas.height = ph;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
+  const loop = playback?.loop;
+  if (loop) {
+    const left = Math.round(loop.from * w);
+    const right = Math.max(left + 1, Math.round(loop.to * w));
+    ctx.fillStyle = loop.shade;
+    ctx.fillRect(left, 0, right - left, h);
+    ctx.fillStyle = loop.edge;
+    ctx.fillRect(left, 0, 1, h);
+    ctx.fillRect(right - 1, 0, 1, h);
+  }
   const mid = Math.round(h / 2);
   ctx.fillStyle = "rgba(235, 227, 211, 0.22)";
   ctx.fillRect(0, mid, w, 1);
@@ -53,8 +69,10 @@ export function paintWave(canvas: HTMLCanvasElement, height: (bar: number, x: nu
     const x = i / bars;
     const bh = Math.max(1, height(i, x, (i + 1) / bars) * h * 0.48);
     if (playback) ctx.fillStyle = x < playback.played ? playback.bright : playback.dim;
+    if (loop) ctx.globalAlpha = x >= loop.from && x < loop.to ? 1 : OUTSIDE;
     ctx.fillRect(i * STEP, mid - bh, 1, bh * 2);
   }
+  ctx.globalAlpha = 1;
   if (playback) {
     ctx.fillStyle = playback.playhead;
     ctx.fillRect(Math.min(w - 1, Math.round(playback.played * w)), 0, 1, h);
