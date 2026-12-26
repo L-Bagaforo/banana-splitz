@@ -36,6 +36,7 @@ export class FakeMixer {
   load = vi.fn(async () => {});
   loadBeats = vi.fn(async () => {});
   dispose = vi.fn();
+  setTimeSignature = vi.fn();
   seek = vi.fn((seconds: number) => {
     this.position = Math.max(0, Math.min(this.duration, seconds));
     if (this.loop && !isInside(this.position, this.loop)) this.loop = null;

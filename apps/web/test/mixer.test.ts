@@ -591,6 +591,35 @@ describe("Mixer metronome", () => {
     expect(ctx.sources).toEqual(playing);
   });
 
+  it("moves the accents when the time signature is corrected, also while playing, without doubles or a restart", async () => {
+    const mixer = await withBeats();
+    mixer.toggleMetronome();
+    await mixer.play();
+    const playing = [...ctx.sources];
+    ctx.advance(2.45); // The third click, at 2.52, is already scheduled.
+    mixer.setTimeSignature("2/4");
+    ctx.advance(2.5);
+    expect(ctx.heard).toEqual([0.52, 1.53, 2.52, 3.53, 4.52]);
+    const accents = () => ctx.clicks.filter((c) => !c.cancelled).map((c) => c.pitch === ctx.clicks[0]!.pitch);
+    expect(accents()).toEqual([true, false, true, false, true]);
+    mixer.setTimeSignature(null);
+    ctx.advance(2.5);
+    expect(accents().slice(5)).toEqual([false, false]);
+    expect(ctx.sources).toEqual(playing);
+  });
+
+  it("clicks on every count of 6/8, set before the beats are there", async () => {
+    const mixer = await ready();
+    mixer.setTimeSignature("6/8");
+    await mixer.loadBeats(async () => ({ bpm: 60, beats, downbeats }));
+    mixer.toggleMetronome();
+    await mixer.play();
+    ctx.advance(2.45);
+    const pitches = ctx.clicks.map((c) => c.pitch);
+    expect(ctx.heard).toHaveLength(7);
+    expect(pitches.map((p) => p === pitches[0])).toEqual([true, false, false, false, false, false, true]);
+  });
+
   it("leaves out beats that passed while the page was frozen", async () => {
     const mixer = await withBeats();
     mixer.toggleMetronome();

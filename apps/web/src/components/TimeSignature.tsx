@@ -12,7 +12,7 @@ type Props = {
   className?: string;
 };
 
-/** The song's time signature. Clicking it corrects it, which is saved with the song and changes only this label. Amber once corrected. */
+/** The song's time signature. Clicking it corrects it, which is saved with the song and also moves the accents of the metronome. Amber once corrected. */
 export function TimeSignature({ job, detected, className }: Props) {
   const queryClient = useQueryClient();
   const save = useMutation({

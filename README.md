@@ -28,7 +28,8 @@ and ffmpeg and ffprobe on your PATH.
   The BPM next to it can be changed (arrow for − and +, mouse wheel, or type it). That changes the speed
   of the song too, from 50 to 150%, and keeps its pitch. Downloads stay at the original speed.
   The time signature next to it comes from the detected beats. Click it to correct it, which is saved with the song and
-  never changes the clicks. A 6/8 song can show as 2/4 until corrected, since only the beats are heard, not their unit.
+  moves the metronome's accents to the first count of each bar. For 6/8 and 12/8 it also adds two clicks inside each beat,
+  unless the bars were heard in threes. A 6/8 song can show as 2/4 until corrected, since only the beats are heard, not their unit.
   Drag over a waveform to repeat that part, from beat to beat. Drag the shaded part to move it.
   In the play bar, − and + move each end by a beat, and ‹ and › move the whole loop by a beat. The × there, Escape on a waveform or a click outside the loop ends it. Without beats, the loop doesn't snap.
   **Delete** removes a song and its files from the PC for good, after a confirmation.

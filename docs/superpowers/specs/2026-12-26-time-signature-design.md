@@ -1,6 +1,6 @@
 # Time signature label
 
-**Status:** approved 2026-12-26.
+**Status:** approved 2026-12-26. Changed the same day: a correction also moves the metronome's accents.
 
 ## Why
 
@@ -25,9 +25,14 @@ To know how to count when playing along with a song.
 - New route `PATCH /jobs/:id` with `{ timeSignature }`, for finished songs only. An unknown value is refused.
 - If saving fails, the label goes back to what it was and the page says so.
 
+## Metronome
+
+- Without a correction, accents follow the detected bars, as before.
+- With one, every bar has as many clicks as the top number, and the first is accented. Bars are counted from the first detected one, so a missed beat shifts the accents after it.
+- 6/8 and 12/8: each beat is taken as three counts, so two clicks are added inside it, but not in breaks without beats. If the bars were heard in threes, the beats already are the counts and none are added.
+
 ## Not included
 
-- Changing the metronome: its clicks and accents still follow the detected beats, also after a correction.
 - Time signatures that change within a song: the most common one is shown.
 - Detecting 6/8 or 12/8 by sound. A 6/8 song heard as two big beats per bar shows 2/4 until corrected.
 
@@ -36,7 +41,8 @@ To know how to count when playing along with a song.
 - **Beat count plus a correction by hand (picked).** Small, and any mistake is fixed once. The beat unit is assumed, not heard.
 - **Beat count only.** Smallest, but a wrong label stays wrong.
 - **Also listen for halves or thirds between beats.** Finds more 6/8 songs, but takes new audio analysis and a rerun of old songs, and mistakes swung 4/4 for 12/8.
-- For a correction, **label only (picked)** over also moving the accents: the app can't know how the detected beats map to the corrected count, and one missed beat would shift every accent after it.
+- For a correction, **label only** was picked first, then replaced by **moving the accents too**, so the accent lands on the "1" that is counted.
+- For 6/8 and 12/8, **one click per count (picked)** over accents on the big beats only, which is calmer but leaves the small beats to the player.
 
 ## Left to the builder
 

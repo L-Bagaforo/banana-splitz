@@ -86,6 +86,14 @@ describe("Time signature", () => {
     mixer.become({ beats: null });
     expect(label()).toBe("–/–");
   });
+
+  it("goes to the metronome too, when the song opens and when it is corrected", () => {
+    const { mixer, rerender } = show();
+    expect(mixer.setTimeSignature.mock.lastCall).toEqual([null]);
+    rerender(<Stems job={{ ...SONG, timeSignature: "6/8" }} />);
+    expect(mixer.setTimeSignature.mock.lastCall).toEqual(["6/8"]);
+    expect(FakeMixer.made).toHaveLength(1);
+  });
 });
 
 describe("Mute and solo", () => {

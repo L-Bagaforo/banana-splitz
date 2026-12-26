@@ -6,7 +6,15 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-26 12:34 PHT: The metronome's accents follow the time signature
+
+- Correcting the time signature also changes which clicks are accented, not only the label.
+- There is one click per count, counted from the first detected bar. For 6/8 and 12/8 the app adds two clicks inside each beat, unless the bars were heard in threes.
+- Uncorrected songs keep the accents of the detected bars.
+
 ## 2026-12-26 12:15 PHT: The play bar shows the time signature
+
+**Status:** Still applies, except that a correction now also changes the accents (2026-12-26 12:34).
 
 - It comes from the most common number of detected beats per bar: 2 to 5 give /4, 6 and 7 give /8. The beat unit is assumed, not heard. No new model, and no rerun of old songs.
 - It can be corrected by hand, and the correction is saved with the song.

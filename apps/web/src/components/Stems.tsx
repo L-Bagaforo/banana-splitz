@@ -15,6 +15,7 @@ import { Waveform } from "./Waveform";
 export function Stems({ job }: { job: Job }) {
   const model = modelName(job.model);
   const mixer = useMixer(job.id, job.stems);
+  useEffect(() => mixer?.setTimeSignature(job.timeSignature), [mixer, job.timeSignature]);
   return (
     <section aria-label={`Stems of ${songTitle(job.originalName)}`} className="pt-10 pb-16">
       <div className="mb-8 flex flex-wrap items-end gap-x-8 gap-y-4">
