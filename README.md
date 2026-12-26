@@ -35,6 +35,9 @@ and ffmpeg and ffprobe on your PATH.
   `GET /jobs` lists all jobs and `GET /jobs/:id` returns one.
 - `DELETE /jobs/:id` deletes a finished or failed song and its whole folder for good, and answers 204. It answers 404 for
   an unknown song, 409 while the song is queued or being split, and 500 if a file is in use; then try again.
+- `PATCH /jobs/:id` with `{"timeSignature": "6/8"}` corrects a finished song's time signature, and `null` goes back to the
+  detected one. It answers 200 with the job, 400 for an unknown value, 404 for an unknown song, 409 if the song isn't
+  finished, and 500 if it couldn't be saved.
 - Jobs run one at a time. The worker (`worker/separate.py`) reports progress as JSON lines on stdout.
 - When a job is done, `GET /jobs/:id/stems/{stem}.mp3` serves a 192 kbps preview and `GET /jobs/:id/stems/{stem}.wav`
   downloads the WAV. `GET /jobs/:id/beats` returns the BPM and the beat times, or 404 if no beat was found.

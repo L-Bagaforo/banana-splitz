@@ -160,6 +160,7 @@ export function jobFixture(overrides: Partial<Job> = {}): Job {
     stems: [],
     model: null,
     processingSec: null,
+    timeSignature: null,
     ...overrides,
   };
 }

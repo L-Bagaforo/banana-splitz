@@ -1,8 +1,8 @@
 import { promises as fs } from "node:fs";
 import { Hono } from "hono";
-import { BeatsSchema, STEM_LABELS } from "@banana/shared";
+import { BeatsSchema, JobPatchSchema, STEM_LABELS, TIME_SIGNATURES } from "@banana/shared";
 import { fileResponse } from "./files.ts";
-import { DeleteError, type JobService } from "./jobs.ts";
+import { JobRequestError, type JobService } from "./jobs.ts";
 import { isJobId, isStemName, type JobPaths } from "./paths.ts";
 import { UploadError } from "./upload.ts";
 
@@ -30,14 +30,27 @@ export function createApp(jobs: JobService, paths: JobPaths): Hono {
     return job ? c.json(job) : c.json({ error: "Job not found." }, 404);
   });
 
+  app.patch("/jobs/:id", async (c) => {
+    try {
+      const id = c.req.param("id");
+      if (!isJobId(id)) throw new JobRequestError("Job not found.", 404);
+      const body = JobPatchSchema.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) throw new JobRequestError(`Unknown time signature. Pick one of ${TIME_SIGNATURES.join(", ")}.`, 400);
+      return c.json(await jobs.setTimeSignature(id, body.data.timeSignature));
+    } catch (err) {
+      if (err instanceof JobRequestError) return c.json({ error: err.message }, err.status);
+      throw err;
+    }
+  });
+
   app.delete("/jobs/:id", async (c) => {
     try {
       const id = c.req.param("id");
-      if (!isJobId(id)) throw new DeleteError("Job not found.", 404);
+      if (!isJobId(id)) throw new JobRequestError("Job not found.", 404);
       await jobs.delete(id);
       return c.body(null, 204);
     } catch (err) {
-      if (err instanceof DeleteError) return c.json({ error: err.message }, err.status);
+      if (err instanceof JobRequestError) return c.json({ error: err.message }, err.status);
       throw err;
     }
   });

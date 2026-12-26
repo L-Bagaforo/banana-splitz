@@ -20,6 +20,7 @@ function job(id: string, over: Partial<Job> = {}): Job {
     stems: [],
     model: null,
     processingSec: null,
+    timeSignature: null,
     ...over,
   };
 }
