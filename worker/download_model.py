@@ -1,9 +1,13 @@
-"""Download the configured model and the htdemucs_6s fallback into worker/models."""
+"""Download the configured model, the htdemucs_6s fallback and the guitar model into worker/models."""
 
+import hashlib
 import subprocess
 import sys
 import tomllib
+import urllib.request
 from pathlib import Path
+
+import guitar_pass
 
 WORKER_DIR = Path(__file__).resolve().parent
 FALLBACK = "htdemucs_6s.yaml"
@@ -21,3 +25,12 @@ for model in dict.fromkeys([cfg["model"], FALLBACK]):
     ])
     if code != 0:
         sys.exit(code)
+
+guitar = model_dir / guitar_pass.MODEL
+if not guitar.is_file():
+    print(f"Downloading {guitar_pass.MODEL} ...", file=sys.stderr)
+    with urllib.request.urlopen(guitar_pass.URL, timeout=60) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != guitar_pass.SHA256:
+        sys.exit(f"{guitar_pass.MODEL} doesn't match its checksum, so it was not saved. Run `pnpm setup:worker` again.")
+    guitar.write_bytes(data)

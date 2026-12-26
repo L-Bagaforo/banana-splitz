@@ -77,6 +77,8 @@ export function statusText(job: Job, jobs: readonly Job[]): string {
           return `Separating${pct}`;
         case "retrying":
           return `Retrying with less memory${pct}`;
+        case "guitar":
+          return `Refining the guitar${pct}`;
         case "checking":
           return "Checking the stems";
         case "previews":
