@@ -47,3 +47,25 @@ it("says so when the API can't be reached", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
   await expect(saveTimeSignature(client, A.id, "6/8")).rejects.toThrow("Couldn't reach the API.");
 });
+
+it("puts the old one back when a poll brought the new one before saving failed", async () => {
+  const { client, listed } = clientWith(B, A);
+  // While the API tries to write the file, it already lists the new value.
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    client.setQueryData(["jobs"], [B, SAVED]);
+    return Response.json({ error: "Couldn't save the time signature. Try again." }, { status: 500 });
+  }));
+  await expect(saveTimeSignature(client, A.id, "6/8")).rejects.toThrow("Couldn't save the time signature. Try again.");
+  expect(listed()).toEqual([B, A]);
+});
+
+it("ignores a poll with the new one that ends after saving failed", async () => {
+  const { client, listed } = clientWith(A);
+  answer(Response.json({ error: "Couldn't save the time signature. Try again." }, { status: 500 }));
+  let finishPoll = (_: Job[]) => {};
+  const poll = client.fetchQuery({ queryKey: ["jobs"], queryFn: () => new Promise<Job[]>((r) => (finishPoll = r)) }).catch(() => undefined);
+  await expect(saveTimeSignature(client, A.id, "6/8")).rejects.toThrow();
+  finishPoll([SAVED]);
+  await poll;
+  expect(listed()).toEqual([A]);
+});
