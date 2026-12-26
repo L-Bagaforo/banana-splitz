@@ -6,6 +6,13 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-26 12:15 PHT: The play bar shows the time signature
+
+- It comes from the most common number of detected beats per bar: 2 to 5 give /4, 6 and 7 give /8. The beat unit is assumed, not heard. No new model, and no rerun of old songs.
+- It can be corrected by hand, and the correction is saved with the song.
+- A correction changes only the label. The metronome's clicks and accents still follow the detected beats.
+- Out of scope: time signatures that change within a song, and telling 6/8 or 12/8 by sound.
+
 ## 2026-12-25 12:02 PHT: A loop can be moved as a whole
 
 - Dragging the shaded part moves it, and it keeps its number of beats. A drag that starts anywhere else still makes a new loop.
