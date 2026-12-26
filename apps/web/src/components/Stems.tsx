@@ -29,7 +29,7 @@ export function Stems({ job }: { job: Job }) {
 
       {mixer && (
         <>
-          <Transport mixer={mixer} />
+          <Transport mixer={mixer} job={job} />
           <ul>
             {job.stems.map((stem, i) => (
               <StemRow key={stem} mixer={mixer} jobId={job.id} stem={stem} number={i + 1} />
@@ -42,7 +42,7 @@ export function Stems({ job }: { job: Job }) {
 }
 
 /** The one play button and time display, or the loading or error state in their place. */
-function Transport({ mixer }: { mixer: Mixer }) {
+function Transport({ mixer, job }: { mixer: Mixer; job: Job }) {
   const status = useMixerValue(mixer, (m) => m.status);
   const playing = useMixerValue(mixer, (m) => m.playing);
   const seconds = useMixerValue(mixer, (m) => Math.floor(m.position));
@@ -71,7 +71,7 @@ function Transport({ mixer }: { mixer: Mixer }) {
             </span>
           )}
           {status.kind === "ready" && <LoopControls mixer={mixer} />}
-          <Metronome mixer={mixer} />
+          <Metronome mixer={mixer} job={job} />
         </>
       )}
     </div>

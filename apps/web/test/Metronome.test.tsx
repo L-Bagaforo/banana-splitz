@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Metronome } from "../src/components/Metronome";
+import { renderWithClient } from "./client";
 import { setUpDom } from "./dom";
 import { BEATS, FakeMixer } from "./fakeMixer";
+import { job } from "./jobs";
 
 setUpDom();
 
 function show(beats: FakeMixer["beats"] = BEATS) {
   const mixer = new FakeMixer(["vocals"]);
   mixer.beats = beats;
-  render(<Metronome mixer={mixer.asMixer} />);
+  renderWithClient(<Metronome mixer={mixer.asMixer} job={job("a")} />);
   return mixer;
 }
 

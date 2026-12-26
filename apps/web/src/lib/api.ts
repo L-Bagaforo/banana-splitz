@@ -1,4 +1,4 @@
-import { ApiErrorSchema, BeatsSchema, JobListSchema, JobSchema, type Beats, type Job, type StemName } from "@banana/shared";
+import { ApiErrorSchema, BeatsSchema, JobListSchema, JobSchema, type Beats, type Job, type StemName, type TimeSignature } from "@banana/shared";
 
 export async function fetchJobs(): Promise<Job[]> {
   const res = await fetch("/jobs");
@@ -27,9 +27,25 @@ export async function fetchBeats(jobId: string, signal: AbortSignal): Promise<Be
 export async function requestDelete(jobId: string): Promise<void> {
   const res = await fetch(`/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }).catch(() => null);
   if (res?.status === 204 || res?.status === 404) return;
+  throw await explain(res);
+}
+
+/** PATCH /jobs/:id. null goes back to the detected one. Rejects with an Error whose message is for the page. */
+export async function requestTimeSignature(jobId: string, timeSignature: TimeSignature | null): Promise<Job> {
+  const res = await fetch(`/jobs/${encodeURIComponent(jobId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ timeSignature }),
+  }).catch(() => null);
+  if (res?.ok) return JobSchema.parse(await res.json());
+  throw await explain(res);
+}
+
+/** The error for a request that failed, or got no answer (null). */
+async function explain(res: Response | null): Promise<Error> {
   // The API explains every error as JSON, so anything else comes from the dev server's proxy.
   const err = ApiErrorSchema.safeParse(await res?.json().catch(() => null));
-  throw new Error(err.success ? err.data.error : "Couldn't reach the API. Is `pnpm dev` running?");
+  return new Error(err.success ? err.data.error : "Couldn't reach the API. Is `pnpm dev` running?");
 }
 
 export type UploadProgress = { loaded: number; total: number };
