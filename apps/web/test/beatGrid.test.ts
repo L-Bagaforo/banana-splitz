@@ -62,6 +62,15 @@ describe("clickGrid", () => {
     expect(accented(clickGrid(song(3), "6/8"))).toEqual([0, 6, 12, 18]);
   });
 
+  it("adds none between beats so close that the clicks would run into each other at the fastest speed", () => {
+    // At 150%, three clicks in 0.21 s are 47 ms apart, and a click lasts 50 ms.
+    const heard: Beats = { bpm: 100, beats: [0, 0.6, 0.81, 1.05, 1.65], downbeats: [0] };
+    const { times, accents } = clickGrid(heard, "6/8");
+    expect(times.filter((t) => t > 0.6 && t < 0.81)).toEqual([]);
+    expect(times.filter((t) => t > 0.81 && t < 1.05)).toHaveLength(2);
+    expect([...accents]).toEqual([0, 0.81, 1.65]);
+  });
+
   it("adds none in a break without beats, and keeps counting after it", () => {
     const heard: Beats = { bpm: 100, beats: [0, 0.6, 1.2, 9, 9.6], downbeats: [0, 1.2, 9.6] };
     const { times, accents } = clickGrid(heard, "6/8");

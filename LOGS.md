@@ -6,7 +6,24 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-29 05:52 PHT: The metronome goes on steadily where no beat can be heard
+
+- In a part without a beat to hear, such as vocals only, the detected beats are close to random. After at least 16 steady beats, the clicks now go on at the pace before it, until a long steady part follows or to the end.
+- The bars are counted on there, so the accents stay regular. Filling in missed beats no longer makes bars longer either.
+- Parts that slow down, or have a steady tempo of their own, stay as detected.
+
+## 2026-12-27 12:05 PHT: Detected beats are evened out when a song opens
+
+**Status:** Still applies, except that parts with only random beats no longer stay as detected (2026-12-29 05:52).
+
+- The detector sometimes takes hits between the beats for beats, as in a drum fill, or misses beats. Between two steady parts, the app now drops the wrong beats and fills in the missing ones.
+- A place where the steady beat doesn't line up again, or without beats for more than four, stays as detected. The tempo may really change there.
+- The clicks, the time signature and loops all use the evened beats. `beats.json` keeps the detected ones, so old songs need no rerun.
+- For 6/8 and 12/8, no clicks are added between beats so close that the clicks would run into each other.
+
 ## 2026-12-26 12:34 PHT: The metronome's accents follow the time signature
+
+**Status:** Still applies, except that beats very close together get no added clicks (2026-12-27 12:05).
 
 - Correcting the time signature also changes which clicks are accented, not only the label.
 - There is one click per count, counted from the first detected bar. For 6/8 and 12/8 the app adds two clicks inside each beat, unless the bars were heard in threes.
@@ -50,6 +67,8 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 
 ## 2026-12-23 06:02 PHT: Changing the BPM changes the song's speed
 
+**Status:** Still applies, except that the detected beats are now evened out first (2026-12-27 12:05).
+
 - The song and its clicks change speed together, and the pitch stays the same. The range is 50 to 150% of the detected BPM, and the speed is always shown, also at 100%.
 - Clicks always follow the detected beats. The even clicks are gone.
 - All stems play at one rate, and one pitch corrector (Signalsmith Stretch, MIT license, 80 ms blocks) works on their mix. One per stem would be heavier, and the stems could drift apart.
@@ -67,7 +86,7 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 
 ## 2026-12-23 05:01 PHT: A metronome that follows the song's beats
 
-**Status:** Still applies, except that the BPM can now be changed by hand (2026-12-23 05:23).
+**Status:** Still applies, except that the BPM can now be changed by hand (2026-12-23 05:23), and that the detected beats are evened out first (2026-12-27 12:05).
 
 - Beat This! (MIT license) finds the beats in the full mix, after the guitar pass. It adds 1 to 2 seconds per song. The `[beats]` section of `worker/config.toml` turns it off.
 - Clicks follow the real beat times, not a fixed BPM, so they stay with a drifting tempo. The BPM is only shown.

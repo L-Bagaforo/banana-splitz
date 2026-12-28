@@ -1,6 +1,6 @@
 import { STEM_LABELS, type Beats, type StemName, type TimeSignature } from "@banana/shared";
 import { isAudible } from "./audible";
-import { bpmRange, clickGrid, type Grid } from "./beatGrid";
+import { bpmRange, CLICK_LENGTH, clickGrid, type Grid } from "./beatGrid";
 import { beatsIn, dragLoop, isInside, isSame, keepInside, loopBetween, moveEdge, SAME, shiftLoop, snapPoints, type Loop, type LoopEdge } from "./loop";
 import { loadPitchCorrector, type PitchCorrector } from "./pitchCorrector";
 import { normalize, readPeaks } from "./wave";
@@ -21,7 +21,7 @@ const BLOCK = 128;
 const LOOKAHEAD = 0.1;
 /** Seconds between two looks for clicks to schedule, without a pitch corrector to give the ticks. */
 const CHECK_EVERY = 0.025;
-const CLICK = { pitch: 1000, downbeatPitch: 1600, length: 0.05, volume: 0.5 };
+const CLICK = { pitch: 1000, downbeatPitch: 1600, length: CLICK_LENGTH, volume: 0.5 };
 
 /** From `at` on the audio clock, the song is heard from `from` song seconds, at `rate`. Repeats of a loop count on, past its end. */
 type Leg = { at: number; from: number; rate: number };

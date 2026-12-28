@@ -1,4 +1,5 @@
 import { ApiErrorSchema, BeatsSchema, JobListSchema, JobSchema, type Beats, type Job, type StemName, type TimeSignature } from "@banana/shared";
+import { evenBeats } from "./evenBeats";
 
 export async function fetchJobs(): Promise<Job[]> {
   const res = await fetch("/jobs");
@@ -15,12 +16,12 @@ export function stemUrl(jobId: string, stem: StemName, kind: "mp3" | "wav"): str
   return `/jobs/${encodeURIComponent(jobId)}/stems/${stem}.${kind}`;
 }
 
-/** The song's beats, or null if none were found. */
+/** The song's beats, evened out where the detector lost the pulse, or null if none were found. */
 export async function fetchBeats(jobId: string, signal: AbortSignal): Promise<Beats | null> {
   const res = await fetch(`/jobs/${encodeURIComponent(jobId)}/beats`, { signal });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`The API answered ${res.status}.`);
-  return BeatsSchema.parse(await res.json());
+  return evenBeats(BeatsSchema.parse(await res.json()));
 }
 
 /** DELETE /jobs/:id. A song that is already gone counts as deleted. Rejects with an Error whose message is for the page. */

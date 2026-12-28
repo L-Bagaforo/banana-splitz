@@ -62,6 +62,7 @@ the guitar stem, which makes it less watery and adds about a minute per song. Se
 
 After a split, [Beat This!](https://github.com/CPJKU/beat_this) finds the beats in the full mix, which adds a second or two.
 If a song has no clear beat, it still finishes and its metronome is disabled; `worker.log` says why.
+Where the detector loses a steady beat, such as in a drum fill or with vocals only, the page evens the beats out. `beats.json` keeps them as detected.
 Set `enabled = false` under `[beats]` in `worker/config.toml` to skip it.
 
 `pnpm beats` finds the beats of songs that were split without them. Run it while no song is being split.

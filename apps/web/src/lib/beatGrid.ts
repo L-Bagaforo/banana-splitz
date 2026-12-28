@@ -6,6 +6,8 @@ const MIN_RATE = 0.5;
 const MAX_RATE = 1.5;
 /** A gap between beats longer than this many usual ones is a break, which gets no added clicks. */
 const BREAK = 1.5;
+/** Seconds. Clicks that come faster than this would run into each other. */
+export const CLICK_LENGTH = 0.05;
 
 /** Times of the clicks in song seconds, ascending, and which of them are accented. */
 export type Grid = { times: readonly number[]; accents: ReadonlySet<number> };
@@ -31,7 +33,7 @@ export function clickGrid(beats: Beats, correction: TimeSignature | null): Grid 
     times.push(time);
     if (((i - first) * perBeat) % perBar === 0) accents.add(time);
     const gap = (beats.beats[i + 1] ?? Infinity) - time;
-    if (gap > (BREAK * 60) / beats.bpm) return;
+    if (gap > (BREAK * 60) / beats.bpm || gap / perBeat / MAX_RATE < CLICK_LENGTH) return;
     for (let count = 1; count < perBeat; count++) times.push(time + (gap * count) / perBeat);
   });
   return { times, accents };
