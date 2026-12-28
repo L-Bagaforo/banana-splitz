@@ -265,6 +265,21 @@ describe("PATCH /jobs/:id", () => {
     expect(await res.json()).toEqual({ error: "Couldn't save the time signature. Try again." });
     expect(ctx.jobs.get(job.id)?.timeSignature).toBe("3/4");
   });
+
+  it("keeps the old value when several saves at once can't be written", async () => {
+    const ctx = await makeContext();
+    const job = jobFixture({ status: "done", timeSignature: "3/4" });
+    await ctx.store.create(job);
+    const blocker = `${ctx.paths.jobJson(job.id)}.tmp`;
+    await fs.mkdir(blocker);
+    const answers = await Promise.all((["6/8", "2/4", "5/4"] as const).map((timeSignature) => patch(ctx, job.id, { timeSignature })));
+    expect(answers.map((res) => res.status)).toEqual([500, 500, 500]);
+    expect(ctx.jobs.get(job.id)?.timeSignature).toBe("3/4");
+    // A later save isn't held up by the failed ones.
+    await fs.rmdir(blocker);
+    expect((await patch(ctx, job.id, { timeSignature: "6/8" })).status).toBe(200);
+    expect((await makeContext({ dataDir: ctx.dataDir })).jobs.get(job.id)?.timeSignature).toBe("6/8");
+  });
 });
 
 describe("DELETE /jobs/:id", () => {

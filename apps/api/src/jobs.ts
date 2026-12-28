@@ -36,6 +36,8 @@ export class JobService {
   private readonly separator: Separator;
   private readonly limits: Limits;
   private readonly log: Pick<Console, "info" | "warn" | "error">;
+  /** The last save of a time signature under way, by job. */
+  private readonly saves = new Map<string, Promise<void>>();
 
   constructor(deps: JobServiceDeps) {
     this.store = deps.store;
@@ -134,7 +136,22 @@ export class JobService {
   }
 
   /** Save the user's time signature for a finished job, or null to go by the detected beats. Throws JobRequestError if that isn't possible. */
-  async setTimeSignature(id: string, value: TimeSignature | null): Promise<Job> {
+  setTimeSignature(id: string, value: TimeSignature | null): Promise<Job> {
+    // One after another for each job, so a save that fails can't undo another one, or go back to a value that was never saved.
+    const previous = this.saves.get(id) ?? Promise.resolve();
+    const save = previous.then(() => this.saveTimeSignature(id, value));
+    const settled = save.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.saves.set(id, settled);
+    void settled.then(() => {
+      if (this.saves.get(id) === settled) this.saves.delete(id);
+    });
+    return save;
+  }
+
+  private async saveTimeSignature(id: string, value: TimeSignature | null): Promise<Job> {
     const job = this.store.get(id);
     if (!job) throw new JobRequestError("Job not found.", 404);
     if (job.status !== "done") throw new JobRequestError("Only a finished song can have a time signature.", 409);
