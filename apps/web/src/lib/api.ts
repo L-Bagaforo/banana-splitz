@@ -1,4 +1,4 @@
-import { ApiErrorSchema, JobListSchema, JobSchema, type Job, type StemName } from "@banana/shared";
+import { ApiErrorSchema, BeatsSchema, JobListSchema, JobSchema, type Beats, type Job, type StemName } from "@banana/shared";
 
 export async function fetchJobs(): Promise<Job[]> {
   const res = await fetch("/jobs");
@@ -13,6 +13,14 @@ export async function fetchHealth(): Promise<boolean> {
 
 export function stemUrl(jobId: string, stem: StemName, kind: "mp3" | "wav"): string {
   return `/jobs/${encodeURIComponent(jobId)}/stems/${stem}.${kind}`;
+}
+
+/** The song's beats, or null if none were found. */
+export async function fetchBeats(jobId: string, signal: AbortSignal): Promise<Beats | null> {
+  const res = await fetch(`/jobs/${encodeURIComponent(jobId)}/beats`, { signal });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`The API answered ${res.status}.`);
+  return BeatsSchema.parse(await res.json());
 }
 
 export type UploadProgress = { loaded: number; total: number };

@@ -1,4 +1,4 @@
-"""Download the configured model, the htdemucs_6s fallback and the guitar model into worker/models."""
+"""Download the configured model, the htdemucs_6s fallback, the guitar model and the beat model into worker/models."""
 
 import hashlib
 import subprocess
@@ -7,6 +7,7 @@ import tomllib
 import urllib.request
 from pathlib import Path
 
+import beat_pass
 import guitar_pass
 
 WORKER_DIR = Path(__file__).resolve().parent
@@ -26,11 +27,13 @@ for model in dict.fromkeys([cfg["model"], FALLBACK]):
     if code != 0:
         sys.exit(code)
 
-guitar = model_dir / guitar_pass.MODEL
-if not guitar.is_file():
-    print(f"Downloading {guitar_pass.MODEL} ...", file=sys.stderr)
-    with urllib.request.urlopen(guitar_pass.URL, timeout=60) as response:
+for extra in (guitar_pass, beat_pass):
+    target = model_dir / extra.MODEL
+    if target.is_file():
+        continue
+    print(f"Downloading {extra.MODEL} ...", file=sys.stderr)
+    with urllib.request.urlopen(extra.URL, timeout=60) as response:
         data = response.read()
-    if hashlib.sha256(data).hexdigest() != guitar_pass.SHA256:
-        sys.exit(f"{guitar_pass.MODEL} doesn't match its checksum, so it was not saved. Run `pnpm setup:worker` again.")
-    guitar.write_bytes(data)
+    if hashlib.sha256(data).hexdigest() != extra.SHA256:
+        sys.exit(f"{extra.MODEL} doesn't match its checksum, so it was not saved. Run `pnpm setup:worker` again.")
+    target.write_bytes(data)

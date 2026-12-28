@@ -49,6 +49,16 @@ export type Job = z.infer<typeof JobSchema>;
 
 export const JobListSchema = z.array(JobSchema);
 
+/** data/jobs/{id}/beats.json, written by worker/beat_pass.py. Times are in seconds. */
+export const BeatsSchema = z.object({
+  /** For display only: the tempo can drift, so clicks follow `beats`. */
+  bpm: z.number().positive(),
+  beats: z.array(z.number().nonnegative()).min(1),
+  /** The first beat of each bar. Each one is also in `beats`. */
+  downbeats: z.array(z.number().nonnegative()),
+});
+export type Beats = z.infer<typeof BeatsSchema>;
+
 export const ApiErrorSchema = z.object({ error: z.string() });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 

@@ -14,6 +14,9 @@ overlap = 2
 enabled = true                    # false keeps the main model's guitar
 overlap = 2
 
+[beats]                           # finds the beats for the metronome (beat_pass.py)
+enabled = true                    # false leaves new songs without a metronome
+
 [demucs]                          # used when model is htdemucs_6s.yaml
 segment = 7                       # seconds; htdemucs caps this at about 7.8
 oom_retry_segment = 4             # used once if CUDA runs out of memory

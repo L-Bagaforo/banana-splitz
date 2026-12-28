@@ -170,6 +170,36 @@ describe("serving rules", () => {
   });
 });
 
+describe("GET /jobs/:id/beats", () => {
+  const beats = { bpm: 120, beats: [0.5, 1, 1.51], downbeats: [0.5] };
+
+  it("serves the beats of a finished song", async () => {
+    const ctx = await makeContext({ separator: new FakeSeparator({ beats }) });
+    const { id } = await (await uploadFile(ctx.app, shortWav)).json();
+    await waitForStatus(ctx, id, ["done"]);
+    const res = await ctx.app.request(`/jobs/${id}/beats`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(beats);
+  });
+
+  it("finishes a song without a clear beat, and answers 404 for its beats", async () => {
+    const ctx = await makeContext();
+    const { id } = await (await uploadFile(ctx.app, shortWav)).json();
+    const job = await waitForStatus(ctx, id, ["done", "failed"]);
+    expect(job).toMatchObject({ status: "done", error: null, stems: [...STEMS] });
+    const res = await ctx.app.request(`/jobs/${id}/beats`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Beats not found." });
+  });
+
+  it("answers 404 for unknown and invalid ids", async () => {
+    const ctx = await makeContext();
+    for (const id of [crypto.randomUUID(), "not-a-uuid", "..%2F..%2Fpackage.json"]) {
+      expect((await ctx.app.request(`/jobs/${id}/beats`)).status, id).toBe(404);
+    }
+  });
+});
+
 describe("restart", () => {
   it("keeps finished jobs and marks interrupted ones as failed", async () => {
     const dataDir = await makeTempDir();

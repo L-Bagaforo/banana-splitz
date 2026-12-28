@@ -5,6 +5,7 @@
   "scripts": {
     "setup:worker": "cd worker && uv sync && uv run python download_model.py",
     "dev": "concurrently -k -n api,web -c gray,yellow \"pnpm --filter @banana/api dev\" \"pnpm --filter @banana/web dev\"",
+    "beats": "pnpm --filter @banana/api beats",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck"
   },

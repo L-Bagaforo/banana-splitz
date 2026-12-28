@@ -115,7 +115,12 @@ export class JobService {
 
       const progress = new ProgressWriter((patch) => this.store.update(id, patch));
       const result = await this.separator.separate(
-        { inputWav: this.paths.inputWav(id), outDir: this.paths.stemsDir(id), logFile: this.paths.workerLog(id) },
+        {
+          inputWav: this.paths.inputWav(id),
+          outDir: this.paths.stemsDir(id),
+          beatsFile: this.paths.beatsJson(id),
+          logFile: this.paths.workerLog(id),
+        },
         (event) => progress.onEvent(event),
       );
       await progress.flush();

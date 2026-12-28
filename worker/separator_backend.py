@@ -35,6 +35,7 @@ class SeparatorConfig:
     params: dict[str, Any]       # normal attempt
     retry_params: dict[str, Any]  # single retry after CUDA OOM
     guitar_overlap: int | None    # None = no second pass for the guitar
+    beats: bool                   # find the beats for the metronome
 
     def describe(self, retry: bool) -> dict[str, Any]:
         return {"model": self.model, **(self.retry_params if retry else self.params), "guitar_pass": self.guitar_overlap is not None}
@@ -52,6 +53,7 @@ def load_config(path: Path, worker_dir: Path) -> SeparatorConfig:
     guitar_overlap = int(g.get("overlap", 2)) if g.get("enabled", False) else None
     if guitar_overlap is not None and guitar_overlap < 2:
         raise SeparationError("The [guitar] overlap in config.toml must be 2 or more.")
+    beats = bool(raw.get("beats", {}).get("enabled", False))
 
     if model.endswith(".yaml") and "demucs" in model:
         d = raw["demucs"]
@@ -59,14 +61,14 @@ def load_config(path: Path, worker_dir: Path) -> SeparatorConfig:
         return SeparatorConfig(model, model_dir, "demucs",
                                {**base, "segment_size": int(d["segment"])},
                                {**base, "segment_size": int(d["oom_retry_segment"])},
-                               guitar_overlap)
+                               guitar_overlap, beats)
     if model.endswith(".ckpt"):
         r = raw["roformer"]
         base = {"batch_size": 1, "overlap": int(r["overlap"]), "pitch_shift": 0}
         return SeparatorConfig(model, model_dir, "roformer",
                                {**base, "segment_size": int(r["chunk_size"]), "override_model_segment_size": False},
                                {**base, "segment_size": int(r["oom_retry_chunk_size"]), "override_model_segment_size": True},
-                               guitar_overlap)
+                               guitar_overlap, beats)
     raise SeparationError(f"Unsupported model in config.toml: {model!r}. Use a .ckpt RoFormer or htdemucs .yaml.")
 
 

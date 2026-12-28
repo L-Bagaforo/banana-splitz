@@ -1,5 +1,6 @@
+import { promises as fs } from "node:fs";
 import { Hono } from "hono";
-import { STEM_LABELS } from "@banana/shared";
+import { BeatsSchema, STEM_LABELS } from "@banana/shared";
 import { fileResponse } from "./files.ts";
 import type { JobService } from "./jobs.ts";
 import { isJobId, isStemName, type JobPaths } from "./paths.ts";
@@ -43,6 +44,12 @@ export function createApp(jobs: JobService, paths: JobPaths): Hono {
     }
     const base = job.originalName.replace(/\.[^.]+$/, "");
     return fileResponse(c.req.raw, paths.stemWav(job.id, stem), "audio/wav", `${base} - ${STEM_LABELS[stem]}.wav`);
+  });
+
+  app.get("/jobs/:id/beats", async (c) => {
+    const job = lookup(c.req.param("id"));
+    const text = job?.status === "done" ? await fs.readFile(paths.beatsJson(job.id), "utf8").catch(() => null) : null;
+    return text === null ? c.json({ error: "Beats not found." }, 404) : c.json(BeatsSchema.parse(JSON.parse(text)));
   });
 
   app.notFound((c) => c.json({ error: "Not found." }, 404));

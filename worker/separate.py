@@ -49,6 +49,7 @@ def check(config_path: Path) -> int:
     device = None
     model = None
     try:
+        import beat_pass
         import guitar_pass
         from separator_backend import SeparationError, load_config, require_cuda
 
@@ -59,6 +60,10 @@ def check(config_path: Path) -> int:
                 problems.append(f"Model {config.model} is not downloaded (run `pnpm setup:worker`).")
             if config.guitar_overlap is not None and not (config.model_dir / guitar_pass.MODEL).is_file():
                 problems.append(f"Model {guitar_pass.MODEL} is not downloaded (run `pnpm setup:worker`).")
+            if config.beats:
+                if not (config.model_dir / beat_pass.MODEL).is_file():
+                    problems.append(f"Model {beat_pass.MODEL} is not downloaded (run `pnpm setup:worker`).")
+                import beat_this  # noqa: F401
         except (OSError, KeyError, ValueError, SeparationError) as exc:
             problems.append(f"worker/config.toml is invalid: {exc}")
         try:
@@ -76,6 +81,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--beats-file", type=Path, help="write the beat times here, if [beats] is enabled")
     parser.add_argument("--config", type=Path, default=WORKER_DIR / "config.toml")
     parser.add_argument("--check", action="store_true", help="check CUDA, config and model files, then exit")
     args = parser.parse_args()
@@ -99,6 +105,7 @@ def main() -> int:
         device = require_cuda()
 
         import torch
+        import beat_pass
         import guitar_pass
         import progress_hook
 
@@ -134,6 +141,18 @@ def main() -> int:
             except Exception:  # noqa: BLE001 - the main model's guitar is still good, so don't lose the whole job
                 logging.exception("guitar pass failed, keeping the main model's guitar")
                 settings["guitar_pass"] = False
+
+        if config.beats and args.beats_file is not None:
+            emit({"type": "stage", "stage": "beats"})
+            beats_started = time.perf_counter()
+            try:
+                found = beat_pass.write_beats(args.input, config.model_dir / beat_pass.MODEL, args.beats_file)
+                logging.info("beat pass: %s BPM, %d beats in %.1f s",
+                             found["bpm"], len(found["beats"]), time.perf_counter() - beats_started)
+            except beat_pass.NoBeat as exc:
+                logging.warning("beat pass: %s, so this song has no metronome", exc)
+            except Exception:  # noqa: BLE001 - the stems are fine without a metronome
+                logging.exception("beat pass failed, so this song has no metronome")
 
         emit({"type": "stage", "stage": "checking"})
         stats = {name: stem_stats(path) for name, path in stems.items()}
