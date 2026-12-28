@@ -499,6 +499,47 @@ describe("Mixer mute and solo", () => {
   });
 });
 
+describe("Mixer stem volume", () => {
+  const gains = () => ctx.gains.slice(0, STEMS.length).map((g) => g.gain.setTargetAtTime.mock.lastCall?.[0]);
+
+  it("starts at full, and changes one stem without restarting the song", async () => {
+    const mixer = await ready();
+    await mixer.play();
+    const playing = [...ctx.sources];
+    expect(STEMS.map((stem) => mixer.volumeOf(stem))).toEqual([1, 1, 1]);
+    mixer.setVolume("drums", 0.5);
+    expect(mixer.volumeOf("drums")).toBe(0.5);
+    // Squared, because loudness isn't heard evenly.
+    expect(gains()).toEqual([1, 0.25, 1]);
+    expect(ctx.live).toEqual(playing);
+    expect(ctx.sources).toHaveLength(STEMS.length);
+  });
+
+  it("stays silent while muted or not soloed, and comes back at the volume set meanwhile", async () => {
+    const mixer = await ready();
+    mixer.toggleMute("drums");
+    mixer.setVolume("drums", 0.5);
+    expect(gains()).toEqual([1, 0, 1]);
+    mixer.toggleMute("drums");
+    expect(gains()).toEqual([1, 0.25, 1]);
+    mixer.toggleSolo("bass");
+    expect(gains()).toEqual([0, 0, 1]);
+    mixer.toggleSolo("bass");
+    expect(gains()).toEqual([1, 0.25, 1]);
+  });
+
+  it("counts as not heard at 0, without being muted, and stays between 0 and 1", async () => {
+    const mixer = await ready();
+    mixer.setVolume("drums", -1);
+    expect(mixer.volumeOf("drums")).toBe(0);
+    expect(mixer.isAudible("drums")).toBe(false);
+    expect(mixer.muted.size).toBe(0);
+    mixer.setVolume("drums", 2);
+    expect(mixer.volumeOf("drums")).toBe(1);
+    expect(mixer.isAudible("drums")).toBe(true);
+  });
+});
+
 describe("Mixer metronome", () => {
   // One beat per second but uneven, as in a real song, with a downbeat every four.
   const beats = Array.from({ length: 100 }, (_, i) => i + (i % 2 ? 0.51 : 0.5));
@@ -831,6 +872,25 @@ describe("Mixer metronome", () => {
       expect(ending).not.toHaveBeenCalled();
       expect(connecting).not.toHaveBeenCalled();
     });
+  });
+
+  it("has its own volume, which changes at once while it clicks", async () => {
+    const mixer = await withBeats();
+    const { gain } = ctx.gains[STEMS.length]! as unknown as { gain: Record<"setTargetAtTime" | "setValueAtTime", ReturnType<typeof vi.fn>> };
+    mixer.setMetronomeVolume(0.5);
+    // Closed while it doesn't click, so there is nothing to change yet.
+    expect(gain.setTargetAtTime).not.toHaveBeenCalled();
+    mixer.toggleMetronome();
+    await mixer.play();
+    expect(gain.setValueAtTime.mock.lastCall?.[0]).toBe(0.25);
+    ctx.advance(0.45);
+    mixer.setMetronomeVolume(1);
+    expect(gain.setTargetAtTime.mock.lastCall?.[0]).toBe(1);
+    // The click that was already scheduled still comes, and no stem changes.
+    expect(ctx.heard).toEqual([0.52]);
+    for (const g of ctx.gains.slice(0, STEMS.length)) expect(g.gain.setTargetAtTime).not.toHaveBeenCalled();
+    mixer.setMetronomeVolume(7);
+    expect(mixer.metronomeVolume).toBe(1);
   });
 
   it("keeps clicking when every stem is muted", async () => {

@@ -3,6 +3,7 @@ import { isAudible } from "./audible";
 import { bpmRange, CLICK_LENGTH, clickGrid, type Grid } from "./beatGrid";
 import { beatsIn, dragLoop, isInside, isSame, keepInside, loopBetween, moveEdge, SAME, shiftLoop, snapPoints, type Loop, type LoopEdge } from "./loop";
 import { loadPitchCorrector, type PitchCorrector } from "./pitchCorrector";
+import { clampVolume, DEFAULT_CLICK_VOLUME, gainOf } from "./volume";
 import { normalize, readPeaks } from "./wave";
 
 export type MixerStatus = { kind: "loading"; loaded: number } | { kind: "ready" } | { kind: "failed"; message: string };
@@ -21,7 +22,7 @@ const BLOCK = 128;
 const LOOKAHEAD = 0.1;
 /** Seconds between two looks for clicks to schedule, without a pitch corrector to give the ticks. */
 const CHECK_EVERY = 0.025;
-const CLICK = { pitch: 1000, downbeatPitch: 1600, length: CLICK_LENGTH, volume: 0.5 };
+const CLICK = { pitch: 1000, downbeatPitch: 1600, length: CLICK_LENGTH };
 
 /** From `at` on the audio clock, the song is heard from `from` song seconds, at `rate`. Repeats of a loop count on, past its end. */
 type Leg = { at: number; from: number; rate: number };
@@ -52,6 +53,8 @@ export class Mixer {
 
   readonly muted = new Set<StemName>();
   readonly soloed = new Set<StemName>();
+  /** Volumes from 0 to 1 that the user changed; the others are at 1. */
+  readonly #levels = new Map<StemName, number>();
 
   /** The part that repeats. While there is one, the position is always inside it. */
   loop: Loop | null = null;
@@ -61,6 +64,8 @@ export class Mixer {
   #loopFades: AudioBuffer | null = null;
 
   metronome = false;
+  /** From 0 to 1. */
+  metronomeVolume = DEFAULT_CLICK_VOLUME;
   /** undefined until `loadBeats` is done, null if the song has none. */
   beats: Beats | null | undefined = undefined;
   /** Set if the beats couldn't be fetched, which isn't the same as a song without any. */
@@ -84,9 +89,9 @@ export class Mixer {
   /** Opens and closes on starts and stops, after the delay, so a pause is heard at once. */
   readonly #gate: GainNode;
   readonly #buffers = new Map<StemName, AudioBuffer>();
-  /** One volume per stem, 1 or 0, that outlives the runs. */
+  /** One gain per stem, 0 while it isn't heard, that outlives the runs. */
   readonly #volumes = new Map<StemName, GainNode>();
-  /** The metronome's own volume, which mute and solo don't touch. */
+  /** The metronome's own gain, which mute and solo don't touch. */
   readonly #clickVolume: GainNode;
   /** The user's correction, or null to go by the detected bars. */
   #timeSignature: TimeSignature | null = null;
@@ -130,7 +135,7 @@ export class Mixer {
       this.#volumes.set(stem, volume);
     }
     this.#clickVolume = ctx.createGain();
-    this.#clickVolume.gain.value = CLICK.volume;
+    this.#clickVolume.gain.value = gainOf(this.metronomeVolume);
     this.#clickVolume.connect(ctx.destination);
     const tone = (pitch: number) => {
       const source = ctx.createOscillator();
@@ -427,6 +432,23 @@ export class Mixer {
     this.#flip(this.soloed, stem);
   }
 
+  volumeOf(stem: StemName): number {
+    return this.#levels.get(stem) ?? 1;
+  }
+
+  /** From 0 to 1. A muted stem stays muted. */
+  setVolume(stem: StemName, volume: number): void {
+    this.#levels.set(stem, clampVolume(volume));
+    this.#applyVolumes();
+  }
+
+  setMetronomeVolume(volume: number): void {
+    this.metronomeVolume = clampVolume(volume);
+    // Otherwise it is closed, and opens at this volume.
+    if (this.#clicking) this.#clickVolume.gain.setTargetAtTime(gainOf(this.metronomeVolume), this.#ctx.currentTime, SMOOTH);
+    this.#notify();
+  }
+
   toggleMetronome(): void {
     if (!this.beats) return;
     this.metronome = !this.metronome;
@@ -507,14 +529,18 @@ export class Mixer {
   }
 
   isAudible(stem: StemName): boolean {
-    return isAudible(stem, this.muted, this.soloed);
+    return this.volumeOf(stem) > 0 && isAudible(stem, this.muted, this.soloed);
   }
 
-  /** Changes only the volumes, so the song plays on; the short fade avoids a click. */
   #flip(set: Set<StemName>, stem: StemName): void {
     if (!set.delete(stem)) set.add(stem);
-    for (const [name, volume] of this.#volumes) {
-      volume.gain.setTargetAtTime(this.isAudible(name) ? 1 : 0, this.#ctx.currentTime, SMOOTH);
+    this.#applyVolumes();
+  }
+
+  /** Changes only the gains, so the song plays on; the short fade avoids a click. */
+  #applyVolumes(): void {
+    for (const [stem, { gain }] of this.#volumes) {
+      gain.setTargetAtTime(this.isAudible(stem) ? gainOf(this.volumeOf(stem)) : 0, this.#ctx.currentTime, SMOOTH);
     }
     this.#notify();
   }
@@ -595,7 +621,7 @@ export class Mixer {
     this.#clicking = true;
     // Stopping may have closed it.
     this.#clickVolume.gain.cancelScheduledValues(this.#ctx.currentTime);
-    this.#clickVolume.gain.setValueAtTime(CLICK.volume, this.#ctx.currentTime);
+    this.#clickVolume.gain.setValueAtTime(gainOf(this.metronomeVolume), this.#ctx.currentTime);
     this.#scheduleClicks();
   }
 

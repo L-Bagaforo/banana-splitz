@@ -13,7 +13,6 @@ export function setUpDom() {
       },
     );
     window.scrollTo = () => {};
-    window.scrollBy = () => {};
     HTMLCanvasElement.prototype.getContext = () => null;
 
     const box = HTMLDialogElement.prototype;

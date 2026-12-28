@@ -5,6 +5,7 @@ import { isAudible } from "../src/lib/audible";
 import { bpmRange } from "../src/lib/beatGrid";
 import { beatsIn, dragLoop, isInside, isSame, loopBetween, moveEdge, shiftLoop, snapPoints, type Loop, type LoopEdge } from "../src/lib/loop";
 import type { Mixer, MixerStatus } from "../src/lib/mixer";
+import { DEFAULT_CLICK_VOLUME } from "../src/lib/volume";
 
 export const BEATS: Beats = { bpm: 120, beats: [0, 0.5, 1, 1.5], downbeats: [0] };
 
@@ -22,6 +23,8 @@ export class FakeMixer {
   loop: Loop | null = null;
   selection: Loop | null = null;
   metronome = false;
+  metronomeVolume = DEFAULT_CLICK_VOLUME;
+  #volumes = new Map<StemName, number>();
   beats: Beats | null | undefined = undefined;
   customBpm: number | null = null;
   speedFailed = false;
@@ -66,7 +69,18 @@ export class FakeMixer {
     this.#notify();
   }
   isAudible(stem: StemName) {
-    return isAudible(stem, this.muted, this.soloed);
+    return this.volumeOf(stem) > 0 && isAudible(stem, this.muted, this.soloed);
+  }
+  volumeOf(stem: StemName) {
+    return this.#volumes.get(stem) ?? 1;
+  }
+  setVolume(stem: StemName, volume: number) {
+    this.#volumes.set(stem, volume);
+    this.#notify();
+  }
+  setMetronomeVolume(volume: number) {
+    this.metronomeVolume = volume;
+    this.#notify();
   }
   toggleMetronome() {
     this.metronome = !this.metronome;
