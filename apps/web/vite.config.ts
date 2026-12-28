@@ -16,5 +16,5 @@ export default defineConfig({
     strictPort: true,
     proxy: { "/jobs": API, "/health": API },
   },
-  test: { include: ["test/**/*.test.ts"] },
+  test: { include: ["test/**/*.test.{ts,tsx}"] },
 });

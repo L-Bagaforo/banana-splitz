@@ -14,6 +14,8 @@ export interface JobStore {
   get(id: string): Job | undefined;
   create(job: Job): Promise<void>;
   update(id: string, patch: JobPatch): Promise<Job>;
+  /** Remove a job and all its files. If a file can't be removed, throws and keeps the job, so it can be tried again. */
+  delete(id: string): Promise<void>;
 }
 
 /**
@@ -74,18 +76,43 @@ export class FileJobStore implements JobStore {
     return next;
   }
 
+  delete(id: string): Promise<void> {
+    // In line with the job's writes: earlier ones finish first, and later ones find no job to write.
+    return this.enqueue(id, async () => {
+      await removeJobFolder(this.paths.dir(id), this.paths.jobJson(id));
+      this.jobs.delete(id);
+    });
+  }
+
   /** Queue a write of the latest in-memory state; writes for one job never overlap. */
   private persist(id: string): Promise<void> {
+    return this.enqueue(id, async () => {
+      const job = this.jobs.get(id);
+      if (job) await writeJsonAtomic(this.paths.jobJson(id), job);
+    });
+  }
+
+  private enqueue(id: string, task: () => Promise<void>): Promise<void> {
     const previous = this.writeChains.get(id) ?? Promise.resolve();
-    const next = previous
-      .catch(() => undefined)
-      .then(() => {
-        const job = this.jobs.get(id);
-        return job ? writeJsonAtomic(this.paths.jobJson(id), job) : undefined;
-      });
+    const next = previous.catch(() => undefined).then(task);
     this.writeChains.set(id, next);
     return next;
   }
+}
+
+/** job.json goes last: until then the job is still listed after a restart, so a delete that stopped halfway can be finished. */
+async function removeJobFolder(dir: string, jobJson: string): Promise<void> {
+  // Windows can briefly lock a file (antivirus, indexer), so retry for a moment.
+  const options = { recursive: true, force: true, maxRetries: 4, retryDelay: 100 };
+  const names = await fs.readdir(dir).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return [];
+    throw err;
+  });
+  for (const name of names) {
+    const file = path.join(dir, name);
+    if (file !== jobJson) await fs.rm(file, options);
+  }
+  await fs.rm(dir, options);
 }
 
 async function writeJsonAtomic(file: string, value: unknown): Promise<void> {

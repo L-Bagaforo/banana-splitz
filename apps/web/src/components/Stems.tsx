@@ -7,6 +7,7 @@ import type { Mixer } from "@/lib/mixer";
 import { useMixer, useMixerValue } from "@/lib/useMixer";
 import { cn } from "@/lib/utils";
 import { ErrorText } from "./ErrorText";
+import { LoopControls } from "./LoopControls";
 import { Metronome } from "./Metronome";
 import { StemToggle } from "./StemToggle";
 import { Waveform } from "./Waveform";
@@ -17,7 +18,7 @@ export function Stems({ job }: { job: Job }) {
   return (
     <section aria-label={`Stems of ${songTitle(job.originalName)}`} className="pt-10 pb-16">
       <div className="mb-8 flex flex-wrap items-end gap-x-8 gap-y-4">
-        <h3 className="font-serif text-[clamp(32px,4vw,54px)] leading-none font-normal">
+        <h3 className="min-w-0 wrap-anywhere font-serif text-[clamp(32px,4vw,54px)] leading-none font-normal">
           {songTitle(job.originalName)} <em className="text-ink/62">— six stems</em>
         </h3>
         <div className="label ml-auto grid gap-2 text-right text-ink/62 max-sm:ml-0 max-sm:text-left">
@@ -69,6 +70,7 @@ function Transport({ mixer }: { mixer: Mixer }) {
               {formatTime(seconds)} <span className="text-ink/55">/ {formatTime(mixer.duration)}</span>
             </span>
           )}
+          {status.kind === "ready" && <LoopControls mixer={mixer} />}
           <Metronome mixer={mixer} />
         </>
       )}

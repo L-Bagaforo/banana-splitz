@@ -101,3 +101,15 @@ describe("/split", () => {
     expect(resolve({ jobs: undefined, jobsFailed: true }).stage.kind).toBe("drop");
   });
 });
+
+describe("after deleting the song just uploaded", () => {
+  const upload = { kind: "finished", job: job(A) } as const;
+  it("shows the drop zone, even if the upload or the unseen songs still name it", () => {
+    for (const search of ["", "new"]) {
+      expect(resolve({ search, jobs: [], upload, unseen: new Set([A]) })).toEqual({ stage: { kind: "drop" }, goTo: null });
+    }
+  });
+  it("doesn't play the loading animation for its old address", () => {
+    expect(resolve({ search: `job=${A}`, jobs: [], upload }).stage).toMatchObject({ kind: "failed", message: "That song isn't in the library." });
+  });
+});

@@ -57,5 +57,10 @@ export function useUpload() {
     if (!busy.current) setState({ kind: "idle" });
   }, []);
 
-  return { state, start, dismiss };
+  /** Forget a finished upload whose song was deleted. */
+  const forget = useCallback((id: string) => {
+    setState((old) => (old.kind === "finished" && old.job.id === id ? { kind: "idle" } : old));
+  }, []);
+
+  return { state, start, dismiss, forget };
 }

@@ -1,6 +1,6 @@
 import type { Job } from "@banana/shared";
 import { describe, expect, it } from "vitest";
-import { countSongs, formatSpan, formatTime, modelName, precheckFile, songDetail, songTitle, splitMessage, statusText } from "../src/lib/format";
+import { countSongs, formatSpan, formatTenths, formatTime, modelName, precheckFile, songDetail, songTitle, splitMessage, statusText } from "../src/lib/format";
 
 const MB = 1024 * 1024;
 
@@ -21,6 +21,10 @@ function job(over: Partial<Job>): Job {
     ...over,
   };
 }
+
+it("formatTenths rounds to tenths, also up to the next minute", () => {
+  expect([0, 42.13, 59.96, 125.5].map(formatTenths)).toEqual(["0:00.0", "0:42.1", "1:00.0", "2:05.5"]);
+});
 
 describe("precheckFile", () => {
   it("accepts the allowed types within the size limit", () => {

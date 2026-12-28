@@ -3,7 +3,18 @@ import path from "node:path";
 import { JobSchema, STEMS } from "@banana/shared";
 import { beforeAll, describe, expect, it } from "vitest";
 import { INTERRUPTED_MESSAGE } from "../src/jobs.ts";
-import { FakeSeparator, jobFixture, makeContext, makeTempDir, makeWav, upload, uploadFile, waitForStatus } from "./helpers.ts";
+import {
+  FakeSeparator,
+  jobFixture,
+  lockFile,
+  makeContext,
+  makeTempDir,
+  makeWav,
+  upload,
+  uploadFile,
+  waitForStatus,
+  type TestContext,
+} from "./helpers.ts";
 
 let fixtures: string;
 let shortWav: string;
@@ -197,6 +208,87 @@ describe("GET /jobs/:id/beats", () => {
     for (const id of [crypto.randomUUID(), "not-a-uuid", "..%2F..%2Fpackage.json"]) {
       expect((await ctx.app.request(`/jobs/${id}/beats`)).status, id).toBe(404);
     }
+  });
+});
+
+describe("DELETE /jobs/:id", () => {
+  const remove = (ctx: TestContext, id: string) => ctx.app.request(`/jobs/${id}`, { method: "DELETE" });
+
+  it("deletes a finished song's whole folder and leaves other songs alone, also after a restart", async () => {
+    const ctx = await makeContext();
+    const { id } = await (await uploadFile(ctx.app, shortWav, "a.wav")).json();
+    const { id: other } = await (await uploadFile(ctx.app, shortWav, "b.wav")).json();
+    await waitForStatus(ctx, id, ["done"]);
+    await waitForStatus(ctx, other, ["done"]);
+
+    const res = await remove(ctx, id);
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+
+    expect(await fs.readdir(ctx.paths.jobsRoot)).toEqual([other]);
+    expect((await ctx.app.request(`/jobs/${id}`)).status).toBe(404);
+    expect((await ctx.app.request(`/jobs/${other}/stems/vocals.wav`)).status).toBe(200);
+    const restarted = await makeContext({ dataDir: ctx.dataDir });
+    expect(restarted.jobs.list().map((j) => j.id)).toEqual([other]);
+  });
+
+  it("deletes a failed song", async () => {
+    const ctx = await makeContext({ separator: new FakeSeparator({ failWith: "Out of memory." }) });
+    const { id } = await (await uploadFile(ctx.app, shortWav)).json();
+    await waitForStatus(ctx, id, ["failed"]);
+    expect((await remove(ctx, id)).status).toBe(204);
+    expect(ctx.jobs.list()).toEqual([]);
+    expect(await fs.readdir(ctx.paths.jobsRoot)).toEqual([]);
+  });
+
+  it("answers 404 for unknown, invalid and already deleted ids", async () => {
+    const ctx = await makeContext();
+    const gone = jobFixture({ status: "done" });
+    await ctx.store.create(gone);
+    await remove(ctx, gone.id);
+    for (const id of [gone.id, crypto.randomUUID(), "not-a-uuid", "..%2F..%2Fpackage.json"]) {
+      const res = await remove(ctx, id);
+      expect(res.status, id).toBe(404);
+      expect(await res.json()).toEqual({ error: "Job not found." });
+    }
+  });
+
+  it.each(["queued", "running"] as const)("refuses a %s song and keeps its files", async (status) => {
+    const ctx = await makeContext();
+    const job = jobFixture({ status });
+    await ctx.store.create(job);
+    const res = await remove(ctx, job.id);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "This song is still being split. Wait until it finishes, then delete it." });
+    expect(ctx.jobs.get(job.id)?.status).toBe(status);
+    expect(await fs.readdir(ctx.paths.dir(job.id))).toEqual(["job.json"]);
+  });
+
+  // Only Windows refuses to delete a file that another program has open.
+  it.runIf(process.platform === "win32")("keeps a song whose file is in use, and finishes the delete on a retry", async () => {
+    const ctx = await makeContext();
+    const job = jobFixture({ status: "done", stems: ["vocals"] });
+    await ctx.store.create(job);
+    await fs.mkdir(ctx.paths.stemsDir(job.id));
+    const wav = ctx.paths.stemWav(job.id, "vocals");
+    await fs.writeFile(wav, "audio");
+
+    const unlock = await lockFile(wav);
+    try {
+      const res = await remove(ctx, job.id);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Some of this song's files are in use. Close anything using them, then try again." });
+      expect(ctx.jobs.get(job.id)).toEqual(job);
+      // Still listed after a restart too, so the rest can always be deleted.
+      const restarted = await makeContext({ dataDir: ctx.dataDir });
+      expect(restarted.jobs.list().map((j) => j.id)).toEqual([job.id]);
+    } finally {
+      await unlock();
+    }
+
+    expect((await remove(ctx, job.id)).status).toBe(204);
+    expect(await fs.readdir(ctx.paths.jobsRoot)).toEqual([]);
+    expect(ctx.jobs.list()).toEqual([]);
   });
 });
 

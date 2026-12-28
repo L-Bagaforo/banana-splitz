@@ -6,7 +6,45 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-25 12:02 PHT: A loop can be moved as a whole
+
+- Dragging the shaded part moves it, and it keeps its number of beats. A drag that starts anywhere else still makes a new loop.
+- ‹ and › buttons in the play bar move it by one beat, or by 0.1 s in a song without beats.
+
+## 2026-12-25 11:40 PHT: Dragging over a waveform loops that part
+
+- All stems repeat it, from beat to beat and at least one beat long. − and + buttons move each end by a beat, because on a long song a beat is only a pixel or so wide.
+- Dragging no longer scrubs through the song. Clicks and the arrow keys seek; a click outside the loop ends it.
+- Songs without beats loop without snapping, at least 0.5 s.
+- The browser repeats the audio itself, so there is no gap. A 3 ms fade at both ends stops the pops, which most repeats of a bass had.
+- The loop isn't saved, and downloads don't change. Out of scope: dragging a loop's edges, zooming, and exporting a loop.
+
+## 2026-12-24 07:02 PHT: The web components have tests
+
+- They use React Testing Library and jsdom, as dev dependencies of the web app only. Tests without components still run in Node.
+- They look at what the page shows and does, by role and label, without snapshots. Only the mixer, the network and the browser APIs that jsdom lacks are faked.
+- jsdom stays at version 29 for now, because newer ones need a newer Node 24 than 24.11.
+
+## 2026-12-23 06:27 PHT: Songs can be deleted from the Library
+
+- Finished and failed songs have a Delete button. After a confirm box, the song's whole folder is removed for good, with no trash or undo.
+- Songs that are queued or being split can't be deleted.
+- If a file is in use, the song stays in the list, and deleting it again finishes the job.
+- Deleting the open song stops it first, and no other song opens in its place.
+- Red now also marks a hovered Delete button. The confirm box has no red.
+
+## 2026-12-23 06:02 PHT: Changing the BPM changes the song's speed
+
+- The song and its clicks change speed together, and the pitch stays the same. The range is 50 to 150% of the detected BPM, and the speed is always shown, also at 100%.
+- Clicks always follow the detected beats. The even clicks are gone.
+- All stems play at one rate, and one pitch corrector (Signalsmith Stretch, MIT license, 80 ms blocks) works on their mix. One per stem would be heavier, and the stems could drift apart.
+- Everything is heard 0.1 s after play, seek, mute or solo, also at 100%, so changing the speed never repeats or skips music. At 100% the sound itself is untouched.
+- If the corrector doesn't load, the song plays at its own speed and the BPM can't be changed.
+- The speed isn't saved, and downloads keep the original speed.
+
 ## 2026-12-23 05:23 PHT: The metronome's BPM can be changed
+
+**Status:** Replaced by 2026-12-23 06:02, except for the controls, and that the change isn't saved.
 
 - The BPM is adjusted with − and + buttons, the mouse wheel or by typing, from 30 to 300. It changes only the clicks, never the song's speed.
 - A changed BPM gives even clicks from the last detected downbeat, accented by the song's usual beats per bar. The detected BPM, or the reset button, returns to the real beats.
@@ -27,6 +65,8 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 After BS-Roformer-SW, becruily's small guitar model runs on guitar, keys and other together, and replaces only the guitar stem. It sounded less watery in a listening test. It adds about 1 minute per song at overlap 2. If it fails, the first guitar is kept. The `[guitar]` section of `worker/config.toml` turns it off.
 
 ## 2026-12-22 14:04 PHT: Amber waveforms and a red for mute
+
+**Status:** Still applies, except that red also marks a hovered Delete button (2026-12-23 06:27).
 
 - Every stem waveform is amber. Soloing no longer changes its color, and stems you can't hear are dimmed.
 - Red `#D0604A` is a second accent, used only for mute. Solo stays amber.

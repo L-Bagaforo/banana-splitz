@@ -62,6 +62,20 @@ describe("FileJobStore", () => {
     expect(onDisk.progress).toBe(1);
   });
 
+  it("waits for pending writes before deleting, so none of them brings the folder back", async () => {
+    const { dir, paths, store } = await freshStore();
+    const job = jobFixture({ status: "done" });
+    await store.create(job);
+    const writes = Array.from({ length: 10 }, (_, i) => store.update(job.id, { progress: i / 10 }));
+    await store.delete(job.id);
+    await Promise.all(writes);
+
+    expect(store.get(job.id)).toBeUndefined();
+    expect(await fs.readdir(paths.jobsRoot)).toEqual([]);
+    const { store: reopened } = await freshStore(dir);
+    expect(reopened.list()).toEqual([]);
+  });
+
   it("refuses paths for ids that aren't server UUIDs", () => {
     const paths = new JobPaths("data");
     expect(() => paths.dir("../etc")).toThrow();

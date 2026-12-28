@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import { Redirect, useLocation, useSearch } from "wouter";
 import { Fade } from "@/components/Fade";
@@ -7,6 +7,7 @@ import { Library } from "@/components/Library";
 import { Nav } from "@/components/Nav";
 import { Split } from "@/components/Split";
 import { fetchHealth, fetchJobs } from "@/lib/api";
+import { deleteSong } from "@/lib/deleteSong";
 import { isActive } from "@/lib/split";
 import { useUnseen } from "@/lib/useUnseen";
 import { useUpload } from "@/lib/useUpload";
@@ -19,6 +20,7 @@ export function App() {
   const search = useSearch();
   const path = location.replace(/(.)\/+$/, "$1");
 
+  const queryClient = useQueryClient();
   const jobs = useQuery({
     queryKey: ["jobs"],
     queryFn: fetchJobs,
@@ -30,6 +32,16 @@ export function App() {
   const upload = useUpload();
   const { unseen, markSeen } = useUnseen(jobs.data);
   useBlockStrayDrops();
+
+  const { forget } = upload;
+  const remove = useCallback(
+    async (id: string) => {
+      await deleteSong(queryClient, id);
+      forget(id);
+      markSeen([id]);
+    },
+    [queryClient, forget, markSeen],
+  );
 
   const list = jobs.data;
   const jobsFailed = jobs.isError && !list;
@@ -70,7 +82,7 @@ export function App() {
           />
         );
       case "/library":
-        return <Library jobs={list} failed={jobsFailed} openFirst={new URLSearchParams(search).get("job")} onSeen={markSeen} />;
+        return <Library jobs={list} failed={jobsFailed} openFirst={new URLSearchParams(search).get("job")} onSeen={markSeen} onDelete={remove} />;
       default:
         return <Redirect to="/" replace />;
     }
