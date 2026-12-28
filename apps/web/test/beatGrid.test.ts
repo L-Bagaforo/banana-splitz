@@ -77,6 +77,21 @@ describe("clickGrid", () => {
     expect(times.filter((t) => t > 1.2 && t < 9)).toEqual([]);
     expect([...accents]).toEqual([0, 1.2, 9.6]);
   });
+
+  it("adds them in a slower part and a slowing ending too, but not where a single beat is missing", () => {
+    const fromGaps = (...gaps: number[]): Beats => {
+      const beats = [0];
+      for (const gap of gaps) beats.push(beats.at(-1)! + gap * 0.6);
+      return { bpm: 100, beats, downbeats: [0] };
+    };
+    const usual = [1, 1, 1, 1, 1, 1, 1, 1];
+    const clicks = (...gaps: number[]) => clickGrid(fromGaps(...gaps), "6/8").times.length;
+    const slower = usual.map(() => 1.55);
+    expect(clicks(...usual, ...slower, ...usual)).toBe(24 * 3 + 1);
+    expect(clicks(...usual, 1.1, 1.25, 1.4, 1.6, 1.9)).toBe(13 * 3 + 1);
+    expect(clicks(...usual, 2, ...usual)).toBe(17 * 3 + 1 - 2);
+    expect(clicks(...usual, ...slower, 3.1, ...slower)).toBe(25 * 3 + 1 - 2);
+  });
 });
 
 describe("bpmRange", () => {

@@ -4,7 +4,7 @@ import { detectTimeSignature, usualBar } from "./timeSignature";
 /** The slowest and fastest speed, as a share of the song's own. */
 const MIN_RATE = 0.5;
 const MAX_RATE = 1.5;
-/** A gap between beats longer than this many usual ones is a break, which gets no added clicks. */
+/** A gap between beats longer than this many of those around it is a break, which gets no added clicks. */
 const BREAK = 1.5;
 /** Seconds. Clicks that come faster than this would run into each other. */
 export const CLICK_LENGTH = 0.05;
@@ -29,11 +29,14 @@ export function clickGrid(beats: Beats, correction: TimeSignature | null): Grid 
   const first = Math.max(0, beats.beats.indexOf(beats.downbeats[0] ?? 0));
   const times: number[] = [];
   const accents = new Set<number>();
+  const gaps = beats.beats.slice(1).map((time, i) => time - beats.beats[i]!);
+  /** The usual gap just before or after this one, whichever is longer. So the tempo may change here. */
+  const around = (i: number) => Math.max(...[gaps.slice(Math.max(0, i - 3), i), gaps.slice(i + 1, i + 4)].map((near) => near.toSorted((a, b) => a - b)[near.length >> 1] ?? 0)) || 60 / beats.bpm;
   beats.beats.forEach((time, i) => {
     times.push(time);
     if (((i - first) * perBeat) % perBar === 0) accents.add(time);
-    const gap = (beats.beats[i + 1] ?? Infinity) - time;
-    if (gap > (BREAK * 60) / beats.bpm || gap / perBeat / MAX_RATE < CLICK_LENGTH) return;
+    const gap = gaps[i] ?? Infinity;
+    if (gap > BREAK * around(i) || gap / perBeat / MAX_RATE < CLICK_LENGTH) return;
     for (let count = 1; count < perBeat; count++) times.push(time + (gap * count) / perBeat);
   });
   return { times, accents };
