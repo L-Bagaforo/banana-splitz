@@ -26,6 +26,18 @@ describe("FileJobStore", () => {
     expect(onDisk).toMatchObject({ id: job.id, status: "running", progress: 0.5 });
   });
 
+  it("loads a job saved before time signatures existed", async () => {
+    const { dir, paths, store } = await freshStore();
+    const job = jobFixture({ status: "done" });
+    await store.create(job);
+    const old: Record<string, unknown> = { ...job };
+    delete old.timeSignature;
+    await fs.writeFile(paths.jobJson(job.id), JSON.stringify(old));
+
+    const { store: reopened } = await freshStore(dir);
+    expect(reopened.get(job.id)?.timeSignature).toBeNull();
+  });
+
   it("keeps jobs across a restart (new store instance)", async () => {
     const { dir, store } = await freshStore();
     const a = jobFixture({ createdAt: "2026-01-01T00:00:00.000Z", status: "done", stems: ["vocals"] });

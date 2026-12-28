@@ -16,6 +16,7 @@ export function job(letter: string, about: Partial<Job> = {}): Job {
     stems: done ? [...STEMS] : [],
     model: done ? "BS-Roformer-SW.ckpt" : null,
     processingSec: done ? 60 : null,
+    timeSignature: null,
     ...about,
   };
 }

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { STEM_LABELS, STEMS, type Job } from "@banana/shared";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Stems } from "../src/components/Stems";
+import { renderWithClient } from "./client";
 import { setUpDom } from "./dom";
 import { FakeMixer } from "./fakeMixer";
 import { job } from "./jobs";
@@ -14,7 +15,7 @@ beforeEach(() => void (FakeMixer.made = []));
 const SONG: Job = job("a", { originalName: "Song.mp3" });
 
 function show() {
-  const view = render(<Stems job={SONG} />);
+  const view = renderWithClient(<Stems job={SONG} />);
   return { ...view, mixer: FakeMixer.made[0]! };
 }
 
@@ -72,6 +73,26 @@ describe("Play button", () => {
     mixer.ready(100);
     mixer.become({ position: 61.9 });
     expect(button("Play").parentElement!.textContent).toContain("1:01 / 1:40");
+  });
+});
+
+describe("Time signature", () => {
+  it("is shown next to the BPM, from the song's beats", () => {
+    const { mixer } = show();
+    mixer.ready();
+    const label = () => screen.getByRole("combobox", { name: "Time signature" }).parentElement!.querySelector("[aria-hidden]")!.textContent;
+    mixer.become({ beats: { bpm: 120, beats: Array.from({ length: 13 }, (_, i) => i / 2), downbeats: [0, 2, 4, 6] } });
+    expect(label()).toBe("4/4");
+    mixer.become({ beats: null });
+    expect(label()).toBe("–/–");
+  });
+
+  it("goes to the metronome too, when the song opens and when it is corrected", () => {
+    const { mixer, rerender } = show();
+    expect(mixer.setTimeSignature.mock.lastCall).toEqual([null]);
+    rerender(<Stems job={{ ...SONG, timeSignature: "6/8" }} />);
+    expect(mixer.setTimeSignature.mock.lastCall).toEqual(["6/8"]);
+    expect(FakeMixer.made).toHaveLength(1);
   });
 });
 

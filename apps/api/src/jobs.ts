@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
-import { STEMS, type Job, type StemName, type WorkerEvent } from "@banana/shared";
+import { STEMS, type Job, type StemName, type TimeSignature, type WorkerEvent } from "@banana/shared";
 import type { Limits } from "./config.ts";
 import type { JobStore } from "./jobStore.ts";
 import { convertToWav, MediaError, makeMp3Preview, probeAudio } from "./media.ts";
@@ -11,11 +11,11 @@ import { receiveSingleFile, UploadError } from "./upload.ts";
 
 export const INTERRUPTED_MESSAGE = "Interrupted because the API restarted. Upload the song again to retry.";
 
-/** A delete that was refused or didn't finish. The message is shown on the page. */
-export class DeleteError extends Error {
+/** A request about an existing job that was refused or didn't finish. The message is shown on the page. */
+export class JobRequestError extends Error {
   constructor(
     message: string,
-    readonly status: 404 | 409 | 500,
+    readonly status: 400 | 404 | 409 | 500,
   ) {
     super(message);
   }
@@ -36,6 +36,8 @@ export class JobService {
   private readonly separator: Separator;
   private readonly limits: Limits;
   private readonly log: Pick<Console, "info" | "warn" | "error">;
+  /** The last save of a time signature under way, by job. */
+  private readonly saves = new Map<string, Promise<void>>();
 
   constructor(deps: JobServiceDeps) {
     this.store = deps.store;
@@ -105,6 +107,7 @@ export class JobService {
         stems: [],
         model: null,
         processingSec: null,
+        timeSignature: null,
       };
       await this.store.create(job);
       this.queue.enqueue(id);
@@ -116,20 +119,50 @@ export class JobService {
     }
   }
 
-  /** Delete a finished or failed job and its whole folder. Throws DeleteError if that isn't possible. */
+  /** Delete a finished or failed job and its whole folder. Throws JobRequestError if that isn't possible. */
   async delete(id: string): Promise<void> {
     const job = this.store.get(id);
-    if (!job) throw new DeleteError("Job not found.", 404);
+    if (!job) throw new JobRequestError("Job not found.", 404);
     if (job.status === "queued" || job.status === "running") {
-      throw new DeleteError("This song is still being split. Wait until it finishes, then delete it.", 409);
+      throw new JobRequestError("This song is still being split. Wait until it finishes, then delete it.", 409);
     }
     try {
       await this.store.delete(id);
     } catch (err) {
       this.log.error(`Couldn't delete job ${id}:`, err);
-      throw new DeleteError("Some of this song's files are in use. Close anything using them, then try again.", 500);
+      throw new JobRequestError("Some of this song's files are in use. Close anything using them, then try again.", 500);
     }
     this.log.info(`Job ${id} deleted (${job.originalName})`);
+  }
+
+  /** Save the user's time signature for a finished job, or null to go by the detected beats. Throws JobRequestError if that isn't possible. */
+  setTimeSignature(id: string, value: TimeSignature | null): Promise<Job> {
+    // One after another for each job, so a save that fails can't undo another one, or go back to a value that was never saved.
+    const previous = this.saves.get(id) ?? Promise.resolve();
+    const save = previous.then(() => this.saveTimeSignature(id, value));
+    const settled = save.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.saves.set(id, settled);
+    void settled.then(() => {
+      if (this.saves.get(id) === settled) this.saves.delete(id);
+    });
+    return save;
+  }
+
+  private async saveTimeSignature(id: string, value: TimeSignature | null): Promise<Job> {
+    const job = this.store.get(id);
+    if (!job) throw new JobRequestError("Job not found.", 404);
+    if (job.status !== "done") throw new JobRequestError("Only a finished song can have a time signature.", 409);
+    try {
+      return await this.store.update(id, { timeSignature: value });
+    } catch (err) {
+      this.log.error(`Couldn't save the time signature of job ${id}:`, err);
+      // The store changes its memory before it writes, so without this the unsaved value would still be listed.
+      await this.store.update(id, { timeSignature: job.timeSignature }).catch(() => undefined);
+      throw new JobRequestError("Couldn't save the time signature. Try again.", 500);
+    }
   }
 
   /** Run one job end to end. Never throws: failures are recorded on the job. */

@@ -1,14 +1,18 @@
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import type { Job } from "@banana/shared";
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import type { Mixer } from "@/lib/mixer";
+import { detectTimeSignature } from "@/lib/timeSignature";
 import { useMixerValue } from "@/lib/useMixer";
 import { cn } from "@/lib/utils";
 import { wheelStepper } from "@/lib/wheelStep";
 import { icon, quiet, StepButton } from "./StepButton";
 import { FillToggle } from "./StemToggle";
+import { TimeSignature } from "./TimeSignature";
 
-/** The metronome button, with the tempo of the song, which also sets its speed. On phones it has its own line, so opening the controls moves nothing. */
-export function Metronome({ mixer }: { mixer: Mixer }) {
+/** The metronome button, with the time signature and the tempo of the song, which also sets its speed. On phones it has its own line, so opening the controls moves nothing. */
+export function Metronome({ mixer, job }: { mixer: Mixer; job: Job }) {
   const beats = useMixerValue(mixer, (m) => m.beats);
+  const detected = useMemo(() => beats && detectTimeSignature(beats), [beats]);
   const on = useMixerValue(mixer, (m) => m.metronome);
   const canSetBpm = useMixerValue(mixer, (m) => m.canSetBpm);
   const speedFailed = useMixerValue(mixer, (m) => m.speedFailed);
@@ -22,7 +26,7 @@ export function Metronome({ mixer }: { mixer: Mixer }) {
     mixer.setBpm(mixer.bpm + by);
   };
   return (
-    <div className="ml-auto flex items-center max-sm:w-full max-sm:justify-end">
+    <div className="ml-auto flex flex-wrap items-center justify-end max-sm:w-full">
       {beats && speedFailed && (
         <span role="status" className="label mr-2 text-ink/62">
           Can’t change speed. Reload to retry.
@@ -56,6 +60,8 @@ export function Metronome({ mixer }: { mixer: Mixer }) {
         </div>
       </div>
       {beats ? <Tempo mixer={mixer} field={field} /> : <span className="label mr-4 ml-2 text-ink/62">{beats === null && "No beat found"}</span>}
+      {/* Phones have no room for it next to the open − and +. */}
+      <TimeSignature job={job} detected={detected} className={cn("mr-3", open && "max-sm:hidden")} />
       <FillToggle label="Metronome" on={on} disabled={!beats} onToggle={() => mixer.toggleMetronome()}>
         <svg viewBox="0 0 16 16" aria-hidden="true" className={cn(icon, "size-4")}>
           <path d="M5.75 1.5h4.5l3 13H2.75zM3.6 10.75h8.8M8 10.75 12.75 3.5" />

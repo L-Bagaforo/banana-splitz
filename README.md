@@ -27,6 +27,9 @@ and ffmpeg and ffprobe on your PATH.
   The metronome button clicks on the song's own beats, higher on the first beat of each bar.
   The BPM next to it can be changed (arrow for − and +, mouse wheel, or type it). That changes the speed
   of the song too, from 50 to 150%, and keeps its pitch. Downloads stay at the original speed.
+  The time signature next to it comes from the detected beats. Click it to correct it, which is saved with the song and
+  moves the metronome's accents to the first count of each bar. For 6/8 and 12/8 it also adds two clicks inside each beat,
+  unless the bars were heard in threes. A 6/8 song can show as 2/4 until corrected, since only the beats are heard, not their unit.
   Drag over a waveform to repeat that part, from beat to beat. Drag the shaded part to move it.
   In the play bar, − and + move each end by a beat, and ‹ and › move the whole loop by a beat. The × there, Escape on a waveform or a click outside the loop ends it. Without beats, the loop doesn't snap.
   **Delete** removes a song and its files from the PC for good, after a confirmation.
@@ -35,6 +38,9 @@ and ffmpeg and ffprobe on your PATH.
   `GET /jobs` lists all jobs and `GET /jobs/:id` returns one.
 - `DELETE /jobs/:id` deletes a finished or failed song and its whole folder for good, and answers 204. It answers 404 for
   an unknown song, 409 while the song is queued or being split, and 500 if a file is in use; then try again.
+- `PATCH /jobs/:id` with `{"timeSignature": "6/8"}` corrects a finished song's time signature, and `null` goes back to the
+  detected one. It answers 200 with the job, 400 for an unknown value, 404 for an unknown song, 409 if the song isn't
+  finished, and 500 if it couldn't be saved.
 - Jobs run one at a time. The worker (`worker/separate.py`) reports progress as JSON lines on stdout.
 - When a job is done, `GET /jobs/:id/stems/{stem}.mp3` serves a 192 kbps preview and `GET /jobs/:id/stems/{stem}.wav`
   downloads the WAV. `GET /jobs/:id/beats` returns the BPM and the beat times, or 404 if no beat was found.
@@ -56,6 +62,7 @@ the guitar stem, which makes it less watery and adds about a minute per song. Se
 
 After a split, [Beat This!](https://github.com/CPJKU/beat_this) finds the beats in the full mix, which adds a second or two.
 If a song has no clear beat, it still finishes and its metronome is disabled; `worker.log` says why.
+Where the detector loses a steady beat, such as in a drum fill or with vocals only, the page evens the beats out. `beats.json` keeps them as detected.
 Set `enabled = false` under `[beats]` in `worker/config.toml` to skip it.
 
 `pnpm beats` finds the beats of songs that were split without them. Run it while no song is being split.

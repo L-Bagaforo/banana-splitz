@@ -211,6 +211,77 @@ describe("GET /jobs/:id/beats", () => {
   });
 });
 
+describe("PATCH /jobs/:id", () => {
+  const patch = (ctx: TestContext, id: string, body: unknown) =>
+    ctx.app.request(`/jobs/${id}`, { method: "PATCH", body: typeof body === "string" ? body : JSON.stringify(body) });
+
+  it("saves a time signature, also across a restart, and removes it again", async () => {
+    const ctx = await makeContext();
+    const job = jobFixture({ status: "done" });
+    await ctx.store.create(job);
+    const res = await patch(ctx, job.id, { timeSignature: "6/8" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: job.id, timeSignature: "6/8" });
+    const restarted = await makeContext({ dataDir: ctx.dataDir });
+    expect(restarted.jobs.get(job.id)?.timeSignature).toBe("6/8");
+    expect(await (await patch(restarted, job.id, { timeSignature: null })).json()).toMatchObject({ timeSignature: null });
+  });
+
+  it.each([{ timeSignature: "4/6" }, { timeSignature: 4 }, {}, "not json"])("refuses %j", async (body) => {
+    const ctx = await makeContext();
+    const job = jobFixture({ status: "done", timeSignature: "3/4" });
+    await ctx.store.create(job);
+    const res = await patch(ctx, job.id, body);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Unknown time signature. Pick one of 2/4, 3/4, 4/4, 5/4, 6/8, 7/8, 12/8." });
+    expect(ctx.jobs.get(job.id)).toEqual(job);
+  });
+
+  it.each(["queued", "running", "failed"] as const)("refuses a %s song", async (status) => {
+    const ctx = await makeContext();
+    const job = jobFixture({ status });
+    await ctx.store.create(job);
+    const res = await patch(ctx, job.id, { timeSignature: "3/4" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "Only a finished song can have a time signature." });
+  });
+
+  it("answers 404 for unknown and invalid ids", async () => {
+    const ctx = await makeContext();
+    for (const id of [crypto.randomUUID(), "not-a-uuid"]) {
+      const res = await patch(ctx, id, { timeSignature: "3/4" });
+      expect(res.status, id).toBe(404);
+      expect(await res.json()).toEqual({ error: "Job not found." });
+    }
+  });
+
+  it("keeps the old value when job.json can't be written", async () => {
+    const ctx = await makeContext();
+    const job = jobFixture({ status: "done", timeSignature: "3/4" });
+    await ctx.store.create(job);
+    await fs.mkdir(`${ctx.paths.jobJson(job.id)}.tmp`); // Takes the place of the store's temp file.
+    const res = await patch(ctx, job.id, { timeSignature: "6/8" });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Couldn't save the time signature. Try again." });
+    expect(ctx.jobs.get(job.id)?.timeSignature).toBe("3/4");
+  });
+
+  it("keeps the old value when several saves at once can't be written", async () => {
+    const ctx = await makeContext();
+    const job = jobFixture({ status: "done", timeSignature: "3/4" });
+    await ctx.store.create(job);
+    const blocker = `${ctx.paths.jobJson(job.id)}.tmp`;
+    await fs.mkdir(blocker);
+    const answers = await Promise.all((["6/8", "2/4", "5/4"] as const).map((timeSignature) => patch(ctx, job.id, { timeSignature })));
+    expect(answers.map((res) => res.status)).toEqual([500, 500, 500]);
+    expect(ctx.jobs.get(job.id)?.timeSignature).toBe("3/4");
+    // A later save isn't held up by the failed ones.
+    await fs.rmdir(blocker);
+    expect((await patch(ctx, job.id, { timeSignature: "6/8" })).status).toBe(200);
+    expect((await makeContext({ dataDir: ctx.dataDir })).jobs.get(job.id)?.timeSignature).toBe("6/8");
+  });
+});
+
 describe("DELETE /jobs/:id", () => {
   const remove = (ctx: TestContext, id: string) => ctx.app.request(`/jobs/${id}`, { method: "DELETE" });
 

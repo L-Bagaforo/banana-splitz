@@ -1,6 +1,6 @@
-import { STEM_LABELS, type Beats, type StemName } from "@banana/shared";
+import { STEM_LABELS, type Beats, type StemName, type TimeSignature } from "@banana/shared";
 import { isAudible } from "./audible";
-import { bpmRange, detectedGrid, type Grid } from "./beatGrid";
+import { bpmRange, CLICK_LENGTH, clickGrid, type Grid } from "./beatGrid";
 import { beatsIn, dragLoop, isInside, isSame, keepInside, loopBetween, moveEdge, SAME, shiftLoop, snapPoints, type Loop, type LoopEdge } from "./loop";
 import { loadPitchCorrector, type PitchCorrector } from "./pitchCorrector";
 import { normalize, readPeaks } from "./wave";
@@ -21,7 +21,7 @@ const BLOCK = 128;
 const LOOKAHEAD = 0.1;
 /** Seconds between two looks for clicks to schedule, without a pitch corrector to give the ticks. */
 const CHECK_EVERY = 0.025;
-const CLICK = { pitch: 1000, downbeatPitch: 1600, length: 0.05, volume: 0.5 };
+const CLICK = { pitch: 1000, downbeatPitch: 1600, length: CLICK_LENGTH, volume: 0.5 };
 
 /** From `at` on the audio clock, the song is heard from `from` song seconds, at `rate`. Repeats of a loop count on, past its end. */
 type Leg = { at: number; from: number; rate: number };
@@ -88,6 +88,8 @@ export class Mixer {
   readonly #volumes = new Map<StemName, GainNode>();
   /** The metronome's own volume, which mute and solo don't touch. */
   readonly #clickVolume: GainNode;
+  /** The user's correction, or null to go by the detected bars. */
+  #timeSignature: TimeSignature | null = null;
   /** Where the clicks go. */
   #grid: Grid = { times: [], accents: new Set() };
   /**
@@ -268,7 +270,7 @@ export class Mixer {
     });
     if (signal.aborted) return;
     this.beats = beats;
-    if (beats) this.#grid = detectedGrid(beats);
+    if (beats) this.#grid = clickGrid(beats, this.#timeSignature);
     this.#notify();
   }
 
@@ -431,6 +433,17 @@ export class Mixer {
     if (this.metronome) this.#startClicks();
     else this.#stopClicks();
     this.#notify();
+  }
+
+  /** Changes which clicks are accented, and for 6/8 and 12/8 how many there are, while the song plays on. null goes by the detected bars. */
+  setTimeSignature(timeSignature: TimeSignature | null): void {
+    if (timeSignature === this.#timeSignature) return;
+    this.#timeSignature = timeSignature;
+    if (!this.beats) return;
+    const clicking = this.#clicking;
+    this.#stopClicks();
+    this.#grid = clickGrid(this.beats, timeSignature);
+    if (clicking) this.#startClicks();
   }
 
   /** The detected tempo, as shown; 0 without beats. */

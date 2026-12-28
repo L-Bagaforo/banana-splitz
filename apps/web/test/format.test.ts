@@ -18,6 +18,7 @@ function job(over: Partial<Job>): Job {
     stems: [],
     model: null,
     processingSec: null,
+    timeSignature: null,
     ...over,
   };
 }

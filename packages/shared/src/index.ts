@@ -21,6 +21,12 @@ export const ALLOWED_EXTENSIONS = ["mp3", "wav", "flac", "m4a", "ogg"] as const;
 export const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
 export const MAX_DURATION_SEC = 10 * 60;
 
+// ---- Time signatures -------------------------------------------------------
+
+export const TIME_SIGNATURES = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "12/8"] as const;
+export const TimeSignatureSchema = z.enum(TIME_SIGNATURES);
+export type TimeSignature = z.infer<typeof TimeSignatureSchema>;
+
 // ---- Jobs ----------------------------------------------------------------
 
 export const JobStatusSchema = z.enum(["queued", "running", "done", "failed"]);
@@ -44,10 +50,15 @@ export const JobSchema = z.object({
   model: z.string().nullable(),
   /** Wall-clock separation time in seconds (set when done). */
   processingSec: z.number().nonnegative().nullable(),
+  /** The user's correction, or null to go by the detected beats. It has a default for songs from before this field. */
+  timeSignature: TimeSignatureSchema.nullable().default(null),
 });
 export type Job = z.infer<typeof JobSchema>;
 
 export const JobListSchema = z.array(JobSchema);
+
+/** Body of PATCH /jobs/:id. */
+export const JobPatchSchema = z.object({ timeSignature: TimeSignatureSchema.nullable() });
 
 /** data/jobs/{id}/beats.json, written by worker/beat_pass.py. Times are in seconds. */
 export const BeatsSchema = z.object({
