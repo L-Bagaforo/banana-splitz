@@ -154,6 +154,8 @@ export class JobService {
   }
 }
 
+const STAGES_WITH_PROGRESS = new Set(["separating", "retrying", "guitar"]);
+
 /** Turns worker events into job updates, without awaiting inside the event handler. */
 class ProgressWriter {
   private chain: Promise<unknown> = Promise.resolve();
@@ -163,7 +165,7 @@ class ProgressWriter {
 
   onEvent(event: WorkerEvent): void {
     if (event.type === "stage") {
-      this.enqueue({ stage: event.stage, progress: event.stage === "separating" || event.stage === "retrying" ? 0 : null });
+      this.enqueue({ stage: event.stage, progress: STAGES_WITH_PROGRESS.has(event.stage) ? 0 : null });
       this.lastWritten = 0;
     } else if (event.type === "progress") {
       // Skip tiny steps; always write the final 100%.

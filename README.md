@@ -11,7 +11,7 @@ and ffmpeg and ffprobe on your PATH.
 
 1. `pnpm install`
 2. `pnpm setup:worker` creates the Python 3.11 environment with CUDA PyTorch and downloads the models
-   (BS-Roformer-SW plus the htdemucs_6s fallback, about 400 MB).
+   (BS-Roformer-SW, a small guitar model and the htdemucs_6s fallback, about 800 MB).
 3. `pnpm dev` starts the API (http://127.0.0.1:8787) and the web page together. Open **http://127.0.0.1:5173**.
    At startup the API checks ffmpeg, ffprobe, CUDA and the model files, and tells you exactly what is missing.
 4. `pnpm test` runs the tests. They use a fake separator, so no GPU is needed.
@@ -21,7 +21,9 @@ and ffmpeg and ffprobe on your PATH.
 - The web app (`apps/web`: Vite, React, Tailwind, shadcn/ui, TanStack Query, wouter) has three pages: Home (`/`),
   Split (`/split`) and Library (`/library`). On Split you drop a song into the drop zone or pick one with
   **Drop a song**, then follow its progress. The app polls the job list every 1.5 s while something is queued or running.
-  In Library, each finished song opens into six rows, each with a player for the MP3 preview and a **WAV ↓** download.
+  In Library, one finished song opens at a time. Its six stems play, pause and seek together from the MP3 previews.
+  Each stem has its waveform (click, drag or use the arrow keys to seek), mute and solo buttons,
+  and a button that downloads the WAV. With any solo on, only soloed stems are heard, and mute wins over solo.
   Vite proxies `/jobs` and `/health` to the API, so the browser only talks to one address.
 - `POST /jobs` takes one file (mp3, wav, flac, m4a or ogg, up to 150 MB and 10 minutes) and returns the job.
   `GET /jobs` lists all jobs and `GET /jobs/:id` returns one.
@@ -38,5 +40,8 @@ Open `worker/config.toml`, change `model` and save. The next job uses the new mo
 
 - `model = "BS-Roformer-SW.ckpt"`: best quality. A 4–5 minute song takes about 3 minutes on a GTX 1660 Super.
 - `model = "htdemucs_6s.yaml"`: the older model. It's much faster (about 20 s) but more watery.
+
+A second, smaller model ([becruily's guitar model](https://huggingface.co/becruily/mel-band-roformer-guitar)) then redoes
+the guitar stem, which makes it less watery and adds about a minute per song. Set `enabled = false` under `[guitar]` to skip it.
 
 Separation always uses full precision (fp32). Half precision can give NaN or silent output on GTX 16-series cards.
