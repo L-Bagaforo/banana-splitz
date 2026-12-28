@@ -201,6 +201,111 @@ describe("evenBeats keeps the beats that were heard right", () => {
       expect(downbeats).toEqual(beats.filter((_, i) => i % 4 === 0));
     }
   });
+
+  it("in a part with a faster tempo and regular fills, after vocals only", () => {
+    const song = heard(...steady(60), ...NOISE, ...repeat(8, ...steady(12, 0.75), 0.375, 0.375), ...steady(12, 0.75));
+    const even = new Set(evenBeats(song).beats);
+    const real = song.beats.slice(85).filter((_, i) => i % 14 !== 13);
+    expect(real.filter((time) => !even.has(time))).toEqual([]);
+    expect(evenBeats(song).beats.filter((time) => time >= real[0]!)).toHaveLength(real.length);
+  });
+
+  it("in a part with a faster tempo and long fills, between steady parts", () => {
+    const song = heard(...steady(60), ...repeat(12, ...steady(6, 0.75), ...steady(4, 0.375)), ...steady(60));
+    const even = new Set(evenBeats(song).beats);
+    const real = song.beats.filter((_, i) => i <= 60 || i >= 180 || (i - 60) % 10 <= 6);
+    expect(real.filter((time) => !even.has(time))).toEqual([]);
+  });
+
+  it.each([
+    ["every second beat", 2.03, 1.015],
+    ["twice as many beats", 0.515, 1.03],
+    ["three times as many beats", 0.34, 1.02],
+  ])("where %s were heard after vocals only, with the clicks still one per beat", (_, gap, beat) => {
+    for (const vocals of [NOISE, [...NOISE, ...NOISE], [...NOISE, ...steady(5), ...NOISE]]) {
+      const song = heard(...steady(60), ...vocals, ...steady(60, gap));
+      const back = song.beats.slice(60 + vocals.length);
+      const even = evenBeats(song).beats.filter((time) => time >= back[0]! - 0.001);
+      const heardAgain = back.filter((time) => even.includes(time));
+      expect(heardAgain.length).toBeGreaterThanOrEqual(gap > 1 ? 61 : Math.floor(60 * gap));
+      for (const next of gaps({ bpm: 100, beats: even, downbeats: [] })) expect(next).toBeCloseTo(beat, 1);
+    }
+  });
+
+  it("where twice as many beats were heard, on the ones the bars start on", () => {
+    const song = heard(...steady(60), ...NOISE, ...steady(60, 0.515));
+    const back = song.beats.slice(85);
+    song.downbeats = [...song.beats.slice(0, 61).filter((_, i) => i % 4 === 0), ...back.filter((_, i) => i % 8 === 3)];
+    const { beats } = evenBeats(song);
+    expect(back.filter((time) => beats.includes(time))).toEqual(back.filter((_, i) => i % 2 === 1));
+  });
+
+  it("where twice as many beats were heard, right before vocals only", () => {
+    const song = heard(...steady(60), ...steady(60, 0.515), ...NOISE);
+    const { beats } = evenBeats(song);
+    expect(song.beats.slice(60, 121).filter((time) => beats.includes(time))).toHaveLength(31);
+  });
+
+  it("and leaves a part heard at another count as it is, without vocals only beside it", () => {
+    const song = heard(...steady(40), 0.7, ...steady(40, 0.5));
+    expect(evenBeats(song)).toEqual(song);
+  });
+});
+
+describe("evenBeats in silence", () => {
+  const FILL = [0.4, 0.55, 0.3, 0.6, 0.35, 0.5];
+  /** The beats in the longest gap that was heard, without its ends. */
+  const inSilence = (song: Beats) => {
+    const at = song.beats.findIndex((time, i) => song.beats[i + 1]! - time > 8 * 0.6);
+    return evenBeats(song).beats.filter((time) => time > song.beats[at]! + 0.2 && time < song.beats[at + 1]! - 0.2);
+  };
+
+  it("adds no beats, also if irregular ones were heard beside it", () => {
+    expect(inSilence(heard(...steady(20), ...FILL, 60, ...steady(20)))).toEqual([]);
+    expect(inSilence(heard(...steady(20), 60, ...FILL, ...steady(20)))).toEqual([]);
+    expect(inSilence(heard(...steady(20), ...FILL, 60, ...FILL))).toEqual([]);
+  });
+
+  it("goes on through a short pause of the singer", () => {
+    for (const gap of gaps(evenBeats(heard(...steady(20), ...FILL, ...FILL, 6, ...FILL, ...steady(20))))) expect(Math.abs(gap - 1)).toBeLessThan(0.06);
+  });
+
+  it("counts the bars on through it", () => {
+    const song = heard(...steady(20), ...FILL, ...FILL, 20, ...FILL, ...FILL);
+    song.downbeats = [0, 4, 8, 12, 16, 20].map((i) => song.beats[i]!);
+    const { beats, downbeats } = evenBeats(song);
+    for (const time of downbeats) expect(beats).toContain(time);
+    expect(downbeats.map((time) => Number((time / 0.6).toFixed(3)) % 4)).toEqual(downbeats.map(() => 0));
+    expect(downbeats.at(-1)! / 0.6).toBeGreaterThan(40);
+  });
+});
+
+describe("evenBeats keeps the accents regular", () => {
+  const NOISE = [0.64, 0.3, 0.76, 0.72, 0.26, 0.33, 0.57, 0.48, 0.59, 0.39, 0.31, 0.43, 0.38, 0.52, 0.41, 0.73, 0.3, 0.33, 0.38, 0.46, 0.35, 0.24, 0.28, 0.5, 0.5, 1];
+  const bars = ({ beats, downbeats }: Beats) => downbeats.map((time) => beats.indexOf(time));
+
+  it("if a bar was heard to start on a hit that goes", () => {
+    const song = heard(...steady(16), 0.5, 0.5, ...steady(16));
+    song.downbeats = [0, 4, 8, 12, 17, 21, 25, 29, 33].map((i) => song.beats[i]!);
+    expect(bars(evenBeats(song))).toEqual([0, 4, 8, 12, 16, 20, 24, 28, 32]);
+  });
+
+  it("but leaves a long bar that was heard as one", () => {
+    const song = heard(...steady(20), 0.5, 0.5, ...steady(12));
+    song.downbeats = [0, 4, 8, 16, 20, 22, 26, 30].map((i) => song.beats[i]!);
+    expect(bars(evenBeats(song))).toEqual([0, 4, 8, 16, 20, 21, 25, 29]);
+  });
+
+  it("through vocals only, with bars like the last one before, if the song has no usual bar", () => {
+    // Bars of 3, 4 and 5 beats in turn, so the last whole one before the vocals has 5.
+    const lengths = Array.from({ length: 5 }, () => [3, 4, 5]).flat();
+    const starts = lengths.reduce((list, length) => [...list, list.at(-1)! + length], [0]);
+    const song = heard(...steady(60), ...NOISE, ...NOISE, ...NOISE);
+    song.downbeats = starts.map((i) => song.beats[i]!);
+    const even = evenBeats(song);
+    expect(bars(even).slice(0, starts.length)).toEqual(starts);
+    expect(bars(even).slice(starts.length)).toEqual([65, 70, 75, 80, 85, 90, 95]);
+  });
 });
 
 describe("fetchBeats", () => {

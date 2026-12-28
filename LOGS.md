@@ -6,7 +6,17 @@ Decisions that shape Banana Splitz, newest first. Times are Philippine time (PHT
 - Don't rewrite or delete an old decision when it changes. Add a new entry, and add a **Status** line to the old one that points to it.
 - An entry without a **Status** line still applies.
 
+## 2026-12-29 06:57 PHT: A long regular part is never replaced by the metronome
+
+- Only parts that sound random get clicks filled in. Regular beats stay, also in another tempo with short fills between them.
+- If the beat comes back at half or double count after a part without one, the clicks line up with it, still one per beat.
+- The clicks stop in a silence of more than eight beats. Through a shorter pause of the singer they go on.
+- Without a usual bar length, the bars in a filled-in part are as long as the last one before it.
+- For 6/8 and 12/8, slower parts get the added clicks too. A break is judged by the tempo around it.
+
 ## 2026-12-29 05:52 PHT: The metronome goes on steadily where no beat can be heard
+
+**Status:** Still applies, except for long silences and regular beats at another count (2026-12-29 06:57).
 
 - In a part without a beat to hear, such as vocals only, the detected beats are close to random. After at least 16 steady beats, the clicks now go on at the pace before it, until a long steady part follows or to the end.
 - The bars are counted on there, so the accents stay regular. Filling in missed beats no longer makes bars longer either.
