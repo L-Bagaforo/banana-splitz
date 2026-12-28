@@ -140,6 +140,69 @@ describe("evenBeats without a beat to hear, such as with vocals only", () => {
   });
 });
 
+describe("evenBeats keeps the beats that were heard right", () => {
+  const NOISE = [0.64, 0.3, 0.76, 0.72, 0.26, 0.33, 0.57, 0.48, 0.59, 0.39, 0.31, 0.43, 0.38, 0.52, 0.41, 0.73, 0.3, 0.33, 0.38, 0.46, 0.35, 0.24, 0.28, 0.5, 0.5];
+  const repeat = (times: number, ...list: number[]) => Array.from({ length: times }, () => list).flat();
+  /** The beats of the song from one place up to another, which must all still be there, with nothing between them. */
+  const expectKept = (song: Beats, first: number, last: number) => {
+    const heardThere = song.beats.slice(first, last + 1);
+    expect(evenBeats(song).beats.filter((time) => time >= heardThere[0]! && time <= heardThere.at(-1)!)).toEqual(heardThere);
+  };
+
+  it("in steady parts too short to trust alone, but on one pulse, after vocals only", () => {
+    const song = heard(...steady(40), ...NOISE, ...repeat(8, ...steady(12, 1.03), 0.515, 0.515), ...steady(12, 1.03));
+    const even = new Set(evenBeats(song).beats);
+    const real = song.beats.slice(65).filter((_, i) => i % 14 !== 13);
+    expect(real.filter((time) => !even.has(time))).toEqual([]);
+    expect(evenBeats(song).beats.filter((time) => time >= real[0]!)).toHaveLength(real.length);
+  });
+
+  it.each([0.88, 1.12, 1.25])("in a part at %d times the usual gap, right before vocals only", (pace) => {
+    const song = heard(...steady(60), ...steady(20, pace), ...NOISE);
+    expectKept(song, 60, 80);
+    // The clicks go on at the pace of that part.
+    expect(gaps(evenBeats(song)).at(-1)).toBeCloseTo(pace, 2);
+  });
+
+  it.each([0, 20])("in a part with a faster tempo after vocals only, with %d usual beats after it", (after) => {
+    const song = heard(...steady(60), ...NOISE, ...NOISE, ...steady(60, 0.75), ...steady(after));
+    expectKept(song, 110, 170 + after);
+  });
+
+  it.each([
+    ["one", [2 / 3, 1 / 3]],
+    ["two", [1 / 3, 1 / 3, 1 / 3]],
+  ])("in a long shuffle with %s more hits in each beat", (_, hits) => {
+    const shuffle = [...steady(12, 1.04), ...steady(12, 0.96)].flatMap((beat) => hits.map((hit) => hit * beat));
+    const song = heard(...steady(40), ...shuffle, ...steady(40));
+    expect(evenBeats(song).beats).toEqual(song.beats.filter((_, i) => i <= 40 || i >= 40 + shuffle.length || (i - 40) % hits.length === 0));
+  });
+
+  it("and takes the hit nearest to the pulse, not the first one near it", () => {
+    for (const rest of [[], [0.5, 0.5], [2]]) {
+      const song = heard(...steady(20), 0.85, 0.15, ...rest, ...steady(20));
+      expect(evenBeats(song).beats).toContain(song.beats[22]);
+      expect(evenBeats(song).beats).not.toContain(song.beats[21]);
+    }
+  });
+
+  it("and fills vocals only at the pace around them, not at that of the whole song", () => {
+    const vocals = repeat(4, ...NOISE).map((gap) => gap * 1.06);
+    const song = heard(...steady(200), ...steady(40, 1.06), ...vocals, ...steady(40, 1.06));
+    const filled = gaps(evenBeats(song)).slice(240, -40);
+    for (const gap of filled) expect(Math.abs(gap / 1.06 - 1)).toBeLessThan(0.015);
+  });
+
+  it("and counts the bars as in the rest of the song, however many were heard in the vocals", () => {
+    for (const every of [1, 2]) {
+      const song = heard(...steady(120), ...repeat(6, ...NOISE));
+      song.downbeats = song.beats.filter((_, i) => (i <= 120 ? i % 4 === 0 : i % every === 0));
+      const { beats, downbeats } = evenBeats(song);
+      expect(downbeats).toEqual(beats.filter((_, i) => i % 4 === 0));
+    }
+  });
+});
+
 describe("fetchBeats", () => {
   afterEach(() => vi.unstubAllGlobals());
 
