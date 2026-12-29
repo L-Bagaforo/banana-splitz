@@ -67,6 +67,27 @@ describe("Metronome button", () => {
   });
 });
 
+describe("Metronome volume", () => {
+  const volume = () => screen.getByRole<HTMLInputElement>("slider", { name: "Metronome volume" });
+
+  it("can be changed whether it is on or off", () => {
+    const mixer = show();
+    expect(volume().value).toBe(String(Math.round(mixer.metronomeVolume * 100)));
+    fireEvent.change(volume(), { target: { value: "30" } });
+    expect(mixer.metronomeVolume).toBe(0.3);
+    expect(mixer.metronome).toBe(false);
+    fireEvent.click(button("Metronome"));
+    fireEvent.change(volume(), { target: { value: "90" } });
+    expect(mixer.metronomeVolume).toBe(0.9);
+    expect(volume().value).toBe("90");
+  });
+
+  it("is disabled when the song has no beats", () => {
+    show(null);
+    expect(volume().disabled).toBe(true);
+  });
+});
+
 describe("Metronome − and +", () => {
   it("are opened and closed by the arrow", () => {
     show();

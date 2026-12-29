@@ -42,9 +42,10 @@ beforeEach(() => {
 });
 
 /** The whole app on the Library page, as the browser opens it. */
-function visit(...jobs: Job[]) {
+const visit = (...jobs: Job[]) => visitAt("/library", ...jobs);
+function visitAt(address: string, ...jobs: Job[]) {
   listed = jobs;
-  window.history.replaceState(null, "", "/library");
+  window.history.replaceState(null, "", address);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -57,11 +58,19 @@ function visit(...jobs: Job[]) {
 }
 
 const title = (j: Job) => j.originalName.replace(".mp3", "");
-const row = async (j: Job) => (await screen.findAllByText(title(j)))[0]!.closest("li")!;
-const openButton = async (j: Job) => within(await row(j)).getByRole("button", { name: /^(Open|Close)/ });
+const row = (j: Job) =>
+  waitFor(() => {
+    const found = document.querySelector<HTMLElement>(`[data-song="${j.id}"]`);
+    if (!found) throw new Error(`${title(j)} is not in the list`);
+    return found;
+  });
+const openButton = async (j: Job) => within(await row(j)).getByRole("button", { name: /^Open/ });
 const deleteButton = (j: Job) => screen.getByRole("button", { name: `Delete ${title(j)}` });
 /** Titles of the songs whose stems are on the page. */
 const openSongs = () => screen.queryAllByRole("region", { name: /^Stems of/ }).map((el) => el.getAttribute("aria-label")!.replace("Stems of ", ""));
+/** Titles of the songs marked as selected in the list. */
+const selectedRows = () => [...document.querySelectorAll("[data-song][aria-current=true]")].map((el) => `Song ${el.getAttribute("data-song")![0]!.toUpperCase()}`);
+const CHOOSE = "Choose a song below.";
 const confirm = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Confirm" })));
 async function remove(j: Job) {
   await row(j);
@@ -127,45 +136,109 @@ describe("Library rows", () => {
 
     expect((await row(job("d"))).textContent).toContain("1:40 · six stems");
     const names = screen.getAllByRole("button", { name: /^(Open|Close|Delete)/ }).map((el) => el.getAttribute("aria-label") ?? el.textContent);
-    expect(names).toEqual(["Delete Song C", "Close ↑", "Delete Song D"]);
+    expect(names).toEqual(["Delete Song C", "Delete Song D"]);
   });
 });
 
-describe("Opening songs", () => {
+describe("Workspace", () => {
+  it("is above the list, with one h1 on the page", async () => {
+    visit(A, B);
+    const list = (await row(A)).closest("ol")!;
+    const stems = screen.getByRole("region", { name: "Stems of Song A" });
+    expect(stems.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(list.contains(stems)).toBe(false);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
   it("starts with the newest finished song", async () => {
     visit(job("a", { status: "running" }), B, C);
     await row(B);
     expect(openSongs()).toEqual(["Song B"]);
+    expect(selectedRows()).toEqual(["Song B"]);
   });
 
-  it("keeps one song open at a time, and frees the one before", async () => {
+  it("starts with the song in the address", async () => {
+    visitAt(`/library?job=${B.id}`, A, B);
+    await row(B);
+    expect(openSongs()).toEqual(["Song B"]);
+    expect(FakeMixer.made).toHaveLength(1);
+  });
+
+  it.each([
+    ["doesn't exist", [A, B]],
+    ["isn't finished", [A, B, job("c", { status: "failed" })]],
+  ])("starts with the newest finished song when the one in the address %s", async (_, jobs) => {
+    visitAt(`/library?job=${C.id}`, ...jobs);
+    await row(A);
+    expect(openSongs()).toEqual(["Song A"]);
+  });
+
+  it("is left out while no song is finished, then opens the first one that is", async () => {
+    const { poll } = visit(job("a", { status: "running" }), job("b", { status: "failed" }));
+    await row(A);
+    expect(openSongs()).toEqual([]);
+    expect(screen.queryByText(CHOOSE)).toBeNull();
+    listed = [A, job("b", { status: "failed" })];
+    await poll();
+    await waitFor(() => expect(openSongs()).toEqual(["Song A"]));
+  });
+
+  it("switches to another song, and frees the one before", async () => {
     visit(A, B);
     fireEvent.click(await openButton(B));
     expect(openSongs()).toEqual(["Song B"]);
     expect(FakeMixer.made).toHaveLength(2);
-    expect(FakeMixer.made[0]!.dispose).toHaveBeenCalled();
+    expect(FakeMixer.made[0]!.dispose).toHaveBeenCalledTimes(1);
     expect(FakeMixer.made[1]!.dispose).not.toHaveBeenCalled();
-    expect((await openButton(A)).getAttribute("aria-expanded")).toBe("false");
-    expect((await openButton(B)).getAttribute("aria-expanded")).toBe("true");
+    expect(FakeMixer.made[1]!.playing).toBe(false);
   });
 
-  it("closes the open song, and a new one doesn't open by itself", async () => {
-    const { poll } = visit(B);
-    fireEvent.click(await openButton(B));
-    expect(openSongs()).toEqual([]);
-    listed = [A, B];
-    await poll();
+  it("goes to the top and moves the focus to the title when a song is opened", async () => {
+    visit(A, B);
+    const button = await openButton(B);
+    const scrollTo = vi.spyOn(window, "scrollTo");
+    fireEvent.click(button);
+    expect(scrollTo.mock.calls).toEqual([[0, 0]]);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Song B/ }));
+  });
+
+  it("leaves the scroll position and the focus alone until a song is opened", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo");
+    visit(A, B);
     await row(A);
-    expect(openSongs()).toEqual([]);
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
   });
 
-  it("stays on the open song when a newer one finishes", async () => {
+  it("marks the selected song's row, which has no Open button", async () => {
+    visit(A, B);
+    fireEvent.click(await openButton(B));
+    expect(selectedRows()).toEqual(["Song B"]);
+    const selected = within(await row(B));
+    expect(selected.getByText("Selected")).toBeTruthy();
+    expect(selected.queryByRole("button", { name: /^(Open|Close)/ })).toBeNull();
+    expect(await openButton(A)).toBeTruthy();
+  });
+
+  it("starts the next song with a closed BPM panel", async () => {
+    visit(A, B);
+    await row(A);
+    FakeMixer.made[0]!.ready();
+    fireEvent.click(screen.getByRole("button", { name: "Adjust the BPM" }));
+    expect(screen.getByRole("button", { name: "Adjust the BPM" }).getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(await openButton(B));
+    FakeMixer.made[1]!.ready();
+    expect(screen.getByRole("button", { name: "Adjust the BPM" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keeps the song and its player when a newer one finishes", async () => {
     const { poll } = visit(job("a", { status: "running" }), B);
     await row(B);
     listed = [A, B];
     await poll();
     await openButton(A);
     expect(openSongs()).toEqual(["Song B"]);
+    expect(selectedRows()).toEqual(["Song B"]);
     expect(FakeMixer.made).toHaveLength(1);
   });
 });
@@ -216,6 +289,28 @@ describe("Deleting songs", () => {
     await remove(A);
     expect(stoppedFirst).toBe(true);
     expect(openSongs()).toEqual([]);
+    expect(selectedRows()).toEqual([]);
+    expect(screen.getByText(CHOOSE)).toBeTruthy();
+    expect(document.activeElement).toBe(await openButton(B));
+  });
+
+  it("opens no other song later either, until one is chosen", async () => {
+    const { poll } = visit(B, C);
+    await remove(B);
+    listed = [A, C];
+    await poll();
+    await row(A);
+    expect(openSongs()).toEqual([]);
+    fireEvent.click(await openButton(C));
+    expect(openSongs()).toEqual(["Song C"]);
+    expect(screen.queryByText(CHOOSE)).toBeNull();
+  });
+
+  it("leaves out the workspace when the last finished song is deleted", async () => {
+    visit(A, job("b", { status: "failed" }));
+    await remove(A);
+    await row(B);
+    expect(screen.queryByText(CHOOSE)).toBeNull();
   });
 
   it("shows the empty page after the last song, with the focus on the heading", async () => {

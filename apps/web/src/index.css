@@ -46,6 +46,38 @@
   text-transform: uppercase;
 }
 
+/* components/VolumeSlider.tsx. The handle is upright, like the playhead of the waveforms. */
+@utility volume {
+  --line: linear-gradient(to right, color-mix(in srgb, var(--color-ink) 62%, transparent) var(--volume), color-mix(in srgb, var(--color-ink) 18%, transparent) 0);
+  height: 36px;
+  cursor: pointer;
+  appearance: none;
+  background: var(--line) center / 100% 1px no-repeat;
+  /* A finger that moves up or down scrolls the page. */
+  touch-action: pan-y;
+  /* Inside, because the play bar cuts off what sticks out. */
+  &:focus-visible {
+    outline-offset: -1px;
+  }
+  &:disabled {
+    pointer-events: none;
+    opacity: 0.4;
+  }
+  &::-webkit-slider-thumb {
+    width: 3px;
+    height: 14px;
+    appearance: none;
+    background: var(--color-ink);
+  }
+  &::-moz-range-thumb {
+    width: 3px;
+    height: 14px;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-ink);
+  }
+}
+
 /* Pages and stages: the old one fades out, then the new one fades in (components/Fade.tsx). */
 @keyframes fade-in {
   from {

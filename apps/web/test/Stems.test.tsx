@@ -55,6 +55,21 @@ describe("Stems loading", () => {
   });
 });
 
+describe("Stems layout", () => {
+  it("has only the song's title as the heading", () => {
+    show();
+    expect(screen.getByRole("heading").textContent).toBe("Song");
+  });
+
+  it("names each stem without a number, with its mute and solo right after the name", () => {
+    show();
+    const rows = screen.getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual(STEMS.map((stem) => `${STEM_LABELS[stem]}MS`));
+    const mute = button("Mute Vocals");
+    expect(mute.compareDocumentPosition(wave())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+});
+
 describe("Play button", () => {
   it("turns into Pause while playing, and back at the end", () => {
     const { mixer } = show();
@@ -111,6 +126,21 @@ describe("Mute and solo", () => {
     expect(pressed("Mute Vocals")).toBe("false");
     fireEvent.click(button("Mute Bass"));
     expect([pressed("Mute Bass"), pressed("Solo Bass")]).toEqual(["false", "true"]);
+  });
+});
+
+describe("Stem volume", () => {
+  const volume = (label: string) => screen.getByRole<HTMLInputElement>("slider", { name: `${label} volume` });
+
+  it("has a slider per stem that starts at 100%, and changes only its own stem", () => {
+    const { mixer } = show();
+    for (const stem of STEMS) expect(volume(STEM_LABELS[stem]).value).toBe("100");
+    fireEvent.change(volume("Bass"), { target: { value: "40" } });
+    expect(mixer.volumeOf("bass")).toBe(0.4);
+    expect(volume("Bass").value).toBe("40");
+    expect(volume("Bass").getAttribute("aria-valuetext")).toBe("40%");
+    expect(volume("Drums").value).toBe("100");
+    expect(pressed("Mute Bass")).toBe("false");
   });
 });
 
