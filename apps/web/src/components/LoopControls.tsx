@@ -6,13 +6,13 @@ import { useMixerValue } from "@/lib/useMixer";
 import { cn } from "@/lib/utils";
 import { icon, quiet, StepButton } from "./StepButton";
 
-/** The ends and the length of the loop, with buttons to move them, or how to make one. In a narrow window it has its own line, so a loop moves nothing. */
+/** The ends and the length of the loop, with buttons to move them, or how to make one. Without room for it next to the rest, it has its own line, so a loop moves nothing. */
 export function LoopControls({ mixer }: { mixer: Mixer }) {
   const loop = useMixerValue(mixer, (m) => m.shownLoop);
   const beats = useMixerValue(mixer, (m) => m.loopBeats);
   const group = useRef<HTMLDivElement>(null);
   return (
-    <div ref={group} role="group" aria-label="Loop" tabIndex={-1} className="flex min-h-9 items-center gap-4 max-[1180px]:order-last max-[1180px]:w-full max-sm:min-h-20 max-sm:flex-wrap max-sm:gap-2">
+    <div ref={group} role="group" aria-label="Loop" tabIndex={-1} className="flex min-h-9 items-center gap-4 @max-[1085px]:order-last @max-[1085px]:w-full max-sm:min-h-20 max-sm:flex-wrap max-sm:gap-2">
       {loop ? (
         <>
           <Edge mixer={mixer} edge="start" seconds={loop.start} />

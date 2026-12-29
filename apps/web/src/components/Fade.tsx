@@ -25,7 +25,7 @@ export function Fade({ id, children, onSwap }: Props) {
   }, [id, leaving, onSwap]);
 
   return (
-    <div key={shown} className="fade" data-leaving={leaving}>
+    <div key={shown} className="fade has-data-full-height:h-full" data-leaving={leaving}>
       {leaving ? old.current : children}
     </div>
   );

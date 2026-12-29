@@ -46,6 +46,15 @@
   text-transform: uppercase;
 }
 
+/* Only a mouse, no touch screen as well. */
+@custom-variant mouse-only (@media (hover: hover) and (not (any-pointer: coarse)));
+
+/* The parts of the Library that scroll. */
+@utility scroll-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-ink) 18%, transparent) transparent;
+}
+
 /* components/VolumeSlider.tsx. The handle is upright, like the playhead of the waveforms. */
 @utility volume {
   --line: linear-gradient(to right, color-mix(in srgb, var(--color-ink) 62%, transparent) var(--volume), color-mix(in srgb, var(--color-ink) 18%, transparent) 0);

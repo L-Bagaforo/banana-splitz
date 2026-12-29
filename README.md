@@ -21,7 +21,8 @@ and ffmpeg and ffprobe on your PATH.
 - The web app (`apps/web`: Vite, React, Tailwind, shadcn/ui, TanStack Query, wouter) has three pages: Home (`/`),
   Split (`/split`) and Library (`/library`). On Split you drop a song into the drop zone or pick one with
   **Drop a song**, then follow its progress. The app polls the job list every 1.5 s while something is queued or running.
-  In Library, one finished song is open at a time, above the list. Its six stems play, pause and seek together from the MP3 previews.
+  In Library, one finished song is open at a time, next to a sidebar with all songs. The button at the left hides and shows it;
+  under 1024 px the sidebar slides over the song instead. The song's six stems play, pause and seek together from the MP3 previews.
   Each stem has its waveform (click or use the arrow keys to seek), mute and solo buttons,
   and a button that downloads the WAV. With any solo on, only soloed stems are heard, and mute wins over solo.
   The stems and the metronome each have a volume slider. Like mute and solo, the volumes aren't saved or used in downloads.

@@ -1,13 +1,16 @@
 import type { Job } from "@banana/shared";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
-import { countSongs, pad2, songDetail, songTitle, statusText } from "@/lib/format";
+import { countSongs, songDetail, songTitle, statusText } from "@/lib/format";
+import { useSongSidebar } from "@/lib/useSongSidebar";
+import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { API_UNREACHABLE, ErrorText } from "./ErrorText";
 import { Hairline } from "./Hairline";
 import { Stems } from "./Stems";
+import { icon, quiet } from "./StepButton";
 
 type Props = {
   jobs: Job[] | undefined;
@@ -28,18 +31,43 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
   if (open === undefined && first) setOpen(first.id);
   const selected = finished.find((j) => j.id === open);
 
+  // Without a finished song there is no workspace, only what the list says.
+  const sidebar = useSongSidebar(!!jobs && finished.length === 0);
+  /** In a narrow window the sidebar covers the workspace. */
+  const covers = sidebar.open && !sidebar.wide;
+  const aside = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const ids = useId();
+
+  const workspace = useRef<HTMLDivElement>(null);
   const songHeading = useRef<HTMLHeadingElement>(null);
   const select = (id: string) => {
-    flushSync(() => setOpen(id));
-    window.scrollTo(0, 0);
+    flushSync(() => {
+      setOpen(id);
+      if (covers) sidebar.show(false);
+    });
+    workspace.current!.scrollTop = 0;
     songHeading.current?.focus({ preventScroll: true });
   };
+  const uncover = () => {
+    flushSync(() => sidebar.show(false));
+    toggle.current?.focus();
+  };
+  const browse = () => {
+    flushSync(() => sidebar.show(true));
+    // The button for this is gone now, so the keyboard goes on in the list.
+    songButton(first?.id)?.focus();
+  };
+  // However the sidebar closes, such as in a window that gets narrow, the focus doesn't stay in it.
+  useLayoutEffect(() => {
+    if (!sidebar.open && aside.current?.contains(document.activeElement)) toggle.current?.focus();
+  }, [sidebar.open]);
 
   // The song to delete. It stays here after the box closes, which still shows its title while fading out.
   const [target, setTarget] = useState<Job | null>(null);
   const [asking, setAsking] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const list = useRef<HTMLOListElement>(null);
+  const songButton = (id: string | undefined) => aside.current?.querySelector<HTMLElement>(`[data-song="${id}"] button`);
   /** After a delete, until its row is gone: the songs that could get the focus, nearest first. */
   const focusNext = useRef<string[] | null>(null);
 
@@ -61,54 +89,117 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
   useLayoutEffect(() => {
     if (!focusNext.current || asking || jobs?.some((j) => j.id === target?.id)) return;
     const next = focusNext.current
-      .map((id) => list.current?.querySelector<HTMLElement>(`[data-song="${id}"] button`))
+      .map(songButton)
       .find((button) => button);
     focusNext.current = null;
-    (next ?? heading.current)?.focus({ preventScroll: true });
+    (next ?? heading.current)?.focus();
   }, [jobs, asking, target]);
 
+  // Escape in the delete box only closes the box.
+  useEffect(() => {
+    if (!covers || asking) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") uncover();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  });
+
   // Songs whose stems or error are on screen here.
-  const seen = jobs?.filter((j) => j.status === "failed" || j.id === selected?.id).map((j) => j.id).join(" ");
+  const seen = jobs?.filter((j) => (j.status === "failed" && sidebar.open) || j.id === selected?.id).map((j) => j.id).join(" ");
   useEffect(() => {
     if (seen) onSeen(seen.split(" "));
   }, [seen, onSeen]);
 
   return (
-    <section className="px-[clamp(22px,4vw,56px)] pt-24 pb-32">
-      <div className="mx-auto max-w-page">
-        {selected ? (
-          <Stems key={selected.id} job={selected} headingRef={songHeading} />
-        ) : (
-          finished.length > 0 && <p className="mb-24 border-t border-ink/40 pt-7 font-serif text-[26px]">Choose a song below.</p>
-        )}
+    // As tall as what the nav leaves of the window (App.tsx), so the sidebar and the workspace each scroll on their own.
+    <section data-full-height className="relative flex h-full overflow-hidden">
+      <h1 className="sr-only">Library</h1>
+      {/* Stays in place above the sidebar, so it can be clicked again without moving the mouse. */}
+      <button
+        ref={toggle}
+        type="button"
+        aria-label={sidebar.open ? "Hide songs" : "Show songs"}
+        title={sidebar.open ? "Hide songs" : "Show songs"}
+        aria-expanded={sidebar.open}
+        aria-controls={`${ids}-songs`}
+        className={cn(quiet, "absolute top-2 left-3 z-30 grid size-10 place-items-center")}
+        onClick={() => sidebar.show(!sidebar.open)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true" className={cn(icon, "size-5 stroke-1")}>
+          <path d="M1.5 2.5h13v11h-13zM6 2.5v11" />
+        </svg>
+      </button>
 
-        <div className="mb-9 flex flex-wrap items-end gap-x-8 gap-y-4">
-          <h1 ref={heading} tabIndex={-1} className="font-serif text-[clamp(36px,4vw,54px)] leading-none font-normal">
+      <aside
+        ref={aside}
+        id={`${ids}-songs`}
+        aria-labelledby={`${ids}-heading`}
+        inert={!sidebar.open}
+        className={cn(
+          "z-20 flex w-75 shrink-0 flex-col border-r border-ink/18 duration-250 ease-out motion-reduce:transition-none max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:bg-bg",
+          // Only closing waits with the visibility: a hidden list couldn't take the focus while it opens.
+          sidebar.open ? "transition-[margin]" : "invisible -ml-75 transition-[margin,visibility]",
+        )}
+      >
+        <div className="mx-5.5 flex h-14 shrink-0 items-center border-b border-ink/40 pl-8.5">
+          <h2 ref={heading} id={`${ids}-heading`} tabIndex={-1} className="font-serif text-xl whitespace-nowrap">
             Library {jobs && <em className="text-ink/62">— {countSongs(jobs.length)}</em>}
-          </h1>
-          <span className="label ml-auto text-ink/62 max-sm:ml-0">One at a time · newest first</span>
+          </h2>
         </div>
+        <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto overscroll-contain px-5.5 pb-8">
+          {jobs?.length === 0 ? (
+            <p className="pt-5 font-serif text-lg">
+              Nothing here yet.{" "}
+              <Link href="/split" className="text-ink/62 italic underline decoration-1 underline-offset-4 transition-colors duration-250 hover:text-ink">
+                Drop a song.
+              </Link>
+            </p>
+          ) : (
+            jobs && (
+              <ol>
+                {jobs.map((job) => (
+                  <JobRow key={job.id} job={job} jobs={jobs} selected={job === selected} onOpen={() => select(job.id)} onDelete={() => ask(job)} />
+                ))}
+              </ol>
+            )
+          )}
+        </div>
+      </aside>
 
-        {failed ? (
-          <div className="border-t border-ink/40 pt-7">
-            <ErrorText message={API_UNREACHABLE} />
+      <div
+        data-backdrop
+        aria-hidden="true"
+        className={cn("absolute inset-0 z-10 bg-bg/70 transition-opacity duration-250 ease-out motion-reduce:transition-none lg:hidden", !covers && "pointer-events-none opacity-0")}
+        onClick={uncover}
+      />
+
+      {/* The space at the top is for the button, so nothing scrolls under it. What scrolls away fades out there. */}
+      <div className="min-w-0 flex-1 pt-14" inert={covers}>
+        <div ref={workspace} data-workspace className="scroll-quiet h-full overflow-y-auto mask-[linear-gradient(transparent,black_28px)] px-[clamp(22px,4vw,56px)] pt-7">
+          <div className="@container mx-auto max-w-page">
+            {selected ? (
+              <Stems key={selected.id} job={selected} headingRef={songHeading} />
+            ) : failed ? (
+              <div className="border-t border-ink/40 pt-7">
+                <ErrorText message={API_UNREACHABLE} />
+              </div>
+            ) : !jobs ? (
+              <p className="label border-t border-ink/40 pt-7 text-ink/55">Loading…</p>
+            ) : (
+              finished.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-8 gap-y-5 border-t border-ink/40 pt-7">
+                  <p className="font-serif text-[26px]">Choose a song.</p>
+                  {!sidebar.open && (
+                    <Button variant="outline" size="md" onClick={browse}>
+                      Open the library
+                    </Button>
+                  )}
+                </div>
+              )
+            )}
           </div>
-        ) : !jobs ? (
-          <p className="label border-t border-ink/40 pt-7 text-ink/55">Loading…</p>
-        ) : jobs.length === 0 ? (
-          <p className="border-t border-ink/40 pt-7 font-serif text-[26px]">
-            Nothing here yet.{" "}
-            <Link href="/split" className="text-ink/62 italic underline decoration-1 underline-offset-4 transition-colors duration-250 hover:text-ink">
-              Drop a song.
-            </Link>
-          </p>
-        ) : (
-          <ol ref={list}>
-            {jobs.map((job, i) => (
-              <JobRow key={job.id} job={job} number={jobs.length - i} jobs={jobs} selected={job === selected} onOpen={() => select(job.id)} onDelete={() => ask(job)} />
-            ))}
-          </ol>
-        )}
+        </div>
       </div>
 
       <ConfirmDialog
@@ -124,48 +215,39 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
   );
 }
 
-type RowProps = { job: Job; number: number; jobs: Job[]; selected: boolean; onOpen: () => void; onDelete: () => void };
+type RowProps = { job: Job; jobs: Job[]; selected: boolean; onOpen: () => void; onDelete: () => void };
 
-function JobRow({ job, number, jobs, selected, onOpen, onDelete }: RowProps) {
+function JobRow({ job, jobs, selected, onOpen, onDelete }: RowProps) {
   const title = songTitle(job.originalName);
-  const done = job.status === "done";
+  const shortTitle = <span className="line-clamp-2 wrap-anywhere">{title}</span>;
   return (
-    <li
-      data-song={job.id}
-      aria-current={selected || undefined}
-      className={`mx-auto grid max-w-200 items-center gap-x-7 gap-y-3 border-b border-ink/18 py-6 first:border-t first:border-t-ink/40 ${
-        done ? "grid-cols-[48px_minmax(0,1fr)_auto] max-sm:grid-cols-[32px_minmax(0,1fr)_auto] max-sm:gap-x-4" : "grid-cols-[48px_minmax(0,1fr)_250px] max-md:grid-cols-[32px_minmax(0,1fr)] max-sm:gap-x-4"
-      }`}
-    >
-      <span className={`font-serif text-[15px] italic ${selected ? "text-amber" : "text-ink/55"}`}>{pad2(number)}</span>
-      <span className="min-w-0 font-serif text-[26px] leading-tight break-words">
-        {title}
-        <em className="mt-1 block text-lg text-ink/62">{songDetail(job)}</em>
-      </span>
-      {done ? (
-        <span className="grid justify-items-end">
-          {selected ? (
-            // As tall as the Open button.
-            <span className="label border border-transparent py-2 leading-normal text-amber">Selected</span>
-          ) : (
-            <Button variant="quiet" size="sm" onClick={onOpen}>
-              Open ↑
-            </Button>
-          )}
-          <DeleteButton title={title} onClick={onDelete} />
-        </span>
+    <li data-song={job.id} className="group/row grid gap-1 border-b border-ink/18 py-3.5 font-serif">
+      {job.status === "done" ? (
+        <button
+          type="button"
+          title={title}
+          aria-current={selected || undefined}
+          className="cursor-pointer text-left text-lg leading-snug transition-colors duration-250 hover:text-amber aria-[current=true]:text-amber motion-reduce:transition-none"
+          onClick={onOpen}
+        >
+          {shortTitle}
+        </button>
       ) : (
-        <span className="grid min-w-0 gap-3 wrap-anywhere max-md:col-start-2">
-          <span className={`label ${job.status === "running" ? "text-ink" : "text-ink/62"}`}>{statusText(job, jobs)}</span>
+        <span title={title} className="text-lg leading-snug">
+          {shortTitle}
+        </span>
+      )}
+      <span className="flex min-h-6 items-center justify-between gap-3">
+        <em className="text-[15px] text-ink/62">{songDetail(job)}</em>
+        {(job.status === "done" || job.status === "failed") && <DeleteButton title={title} onClick={onDelete} />}
+      </span>
+      {job.status !== "done" && (
+        <span className="grid min-w-0 gap-2.5 pt-1 wrap-anywhere">
+          <span className={`label leading-relaxed ${job.status === "running" ? "text-ink" : "text-ink/62"}`}>{statusText(job, jobs)}</span>
           {job.status === "running" ? (
             <Hairline value={job.progress ?? 0} label={`Progress of ${title}`} />
-          ) : job.status === "queued" ? (
-            <span aria-hidden="true" className="block h-px bg-ink/18" />
           ) : (
-            <>
-              <span className="font-serif text-[15px] leading-snug text-ink/62 italic">{job.error ?? "Something went wrong."}</span>
-              <DeleteButton title={title} onClick={onDelete} />
-            </>
+            job.status === "failed" && <span className="text-[15px] leading-snug text-ink/62 italic">{job.error ?? "Something went wrong."}</span>
           )}
         </span>
       )}
@@ -173,14 +255,14 @@ function JobRow({ job, number, jobs, selected, onOpen, onDelete }: RowProps) {
   );
 }
 
-/** Quiet like Open, but the mouse fills it with the red of a mute button. The fill sticks out, so the text lines up with Open. */
+/** Shown while its row has the mouse or the focus, and always where a finger can be used. The mouse fills it with the red of a mute button. */
 function DeleteButton({ title, onClick }: { title: string; onClick: () => void }) {
   return (
     <Button
       variant="quiet"
       size="sm"
       aria-label={`Delete ${title}`}
-      className="relative isolate -mr-3 justify-self-end px-3 before:absolute before:-inset-px before:-z-10 before:origin-bottom before:scale-y-0 before:bg-red before:transition-transform before:duration-250 before:ease-out hover:text-bg hover:before:scale-y-100 motion-reduce:before:transition-none"
+      className="relative isolate -mr-2 px-2 py-1 transition-[color,opacity] before:absolute before:-inset-px before:-z-10 before:origin-bottom before:scale-y-0 before:bg-red before:transition-transform before:duration-250 before:ease-out group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:text-bg hover:before:scale-y-100 motion-reduce:transition-none motion-reduce:before:transition-none mouse-only:opacity-0"
       onClick={onClick}
     >
       Delete

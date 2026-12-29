@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import type { Job } from "@banana/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { setUpDom } from "./dom";
+import { setUpDom, setWide } from "./dom";
 import { FakeMixer } from "./fakeMixer";
 import { job } from "./jobs";
 
@@ -20,6 +20,7 @@ let deleted: string[];
 let answerDelete: (id: string) => Response | Promise<Response>;
 
 beforeEach(() => {
+  localStorage.clear();
   FakeMixer.made = [];
   listed = [];
   down = false;
@@ -64,13 +65,24 @@ const row = (j: Job) =>
     if (!found) throw new Error(`${title(j)} is not in the list`);
     return found;
   });
-const openButton = async (j: Job) => within(await row(j)).getByRole("button", { name: /^Open/ });
+const openButton = async (j: Job) => within(await row(j)).getByRole("button", { name: title(j) });
 const deleteButton = (j: Job) => screen.getByRole("button", { name: `Delete ${title(j)}` });
 /** Titles of the songs whose stems are on the page. */
 const openSongs = () => screen.queryAllByRole("region", { name: /^Stems of/ }).map((el) => el.getAttribute("aria-label")!.replace("Stems of ", ""));
 /** Titles of the songs marked as selected in the list. */
-const selectedRows = () => [...document.querySelectorAll("[data-song][aria-current=true]")].map((el) => `Song ${el.getAttribute("data-song")![0]!.toUpperCase()}`);
-const CHOOSE = "Choose a song below.";
+const selectedRows = () => [...document.querySelectorAll("[data-song] [aria-current=true]")].map((el) => el.textContent);
+const CHOOSE = "Choose a song.";
+const toggle = () => screen.getByRole("button", { name: /^(Show|Hide) songs$/ });
+const sidebar = () => document.getElementById(toggle().getAttribute("aria-controls")!)!;
+/** What the button says, after checking that the sidebar agrees with it. */
+const songsAre = () => {
+  const open = toggle().getAttribute("aria-expanded") === "true";
+  expect(sidebar().hasAttribute("inert")).toBe(!open);
+  expect(toggle().getAttribute("aria-label")).toBe(open ? "Hide songs" : "Show songs");
+  return open ? "shown" : "hidden";
+};
+const workspace = () => document.querySelector<HTMLElement>("[data-workspace]")!;
+const libraryHeading = () => screen.getByRole("heading", { name: /^Library —/ });
 const confirm = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Confirm" })));
 async function remove(j: Job) {
   await row(j);
@@ -84,7 +96,7 @@ describe("Library page", () => {
     expect(screen.getByText("Loading…")).toBeTruthy();
     await row(A);
     expect(screen.queryByText("Loading…")).toBeNull();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Library — one song");
+    expect(libraryHeading().textContent).toBe("Library — one song");
   });
 
   it("links to Split when there are no songs", async () => {
@@ -135,19 +147,19 @@ describe("Library rows", () => {
     expect(failed.textContent).toContain("The GPU ran out of memory.");
 
     expect((await row(job("d"))).textContent).toContain("1:40 · six stems");
-    const names = screen.getAllByRole("button", { name: /^(Open|Close|Delete)/ }).map((el) => el.getAttribute("aria-label") ?? el.textContent);
-    expect(names).toEqual(["Delete Song C", "Delete Song D"]);
+    const names = screen.getAllByRole("button", { name: /^(Song|Delete)/ }).map((el) => el.getAttribute("aria-label") ?? el.textContent);
+    expect(names).toEqual(["Delete Song C", "Song D", "Delete Song D"]);
   });
 });
 
 describe("Workspace", () => {
-  it("is above the list, with one h1 on the page", async () => {
+  it("is beside the sidebar, with one h1 on the page whether that is shown or not", async () => {
     visit(A, B);
-    const list = (await row(A)).closest("ol")!;
-    const stems = screen.getByRole("region", { name: "Stems of Song A" });
-    expect(stems.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(list.contains(stems)).toBe(false);
-    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(sidebar().contains(await row(A))).toBe(true);
+    expect(sidebar().contains(screen.getByRole("region", { name: "Stems of Song A" }))).toBe(false);
+    const h1 = screen.getAllByRole("heading", { level: 1 });
+    expect(h1).toHaveLength(1);
+    expect(sidebar().contains(h1[0]!)).toBe(false);
   });
 
   it("starts with the newest finished song", async () => {
@@ -196,28 +208,24 @@ describe("Workspace", () => {
   it("goes to the top and moves the focus to the title when a song is opened", async () => {
     visit(A, B);
     const button = await openButton(B);
-    const scrollTo = vi.spyOn(window, "scrollTo");
+    workspace().scrollTop = 300;
     fireEvent.click(button);
-    expect(scrollTo.mock.calls).toEqual([[0, 0]]);
+    expect(workspace().scrollTop).toBe(0);
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Song B/ }));
   });
 
-  it("leaves the scroll position and the focus alone until a song is opened", async () => {
-    const scrollTo = vi.spyOn(window, "scrollTo");
+  it("leaves the focus alone until a song is opened", async () => {
     visit(A, B);
     await row(A);
-    expect(scrollTo).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("marks the selected song's row, which has no Open button", async () => {
+  it("marks the selected song's title in the list", async () => {
     visit(A, B);
     fireEvent.click(await openButton(B));
     expect(selectedRows()).toEqual(["Song B"]);
-    const selected = within(await row(B));
-    expect(selected.getByText("Selected")).toBeTruthy();
-    expect(selected.queryByRole("button", { name: /^(Open|Close)/ })).toBeNull();
-    expect(await openButton(A)).toBeTruthy();
+    expect((await openButton(B)).title).toBe("Song B");
+    expect(screen.queryByRole("button", { name: /^(Open|Close|Selected)/ })).toBeNull();
   });
 
   it("starts the next song with a closed BPM panel", async () => {
@@ -240,6 +248,203 @@ describe("Workspace", () => {
     expect(openSongs()).toEqual(["Song B"]);
     expect(selectedRows()).toEqual(["Song B"]);
     expect(FakeMixer.made).toHaveLength(1);
+  });
+});
+
+describe("Song sidebar", () => {
+  it("hides and shows the songs, without touching the one that plays", async () => {
+    visit(A, B);
+    await row(A);
+    const mixer = FakeMixer.made[0]!;
+    mixer.ready();
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    const stems = screen.getByRole("region", { name: "Stems of Song A" });
+    expect(songsAre()).toBe("shown");
+    fireEvent.click(toggle());
+    expect(songsAre()).toBe("hidden");
+    fireEvent.click(toggle());
+    expect(songsAre()).toBe("shown");
+    expect(screen.getByRole("region", { name: "Stems of Song A" })).toBe(stems);
+    expect(FakeMixer.made).toEqual([mixer]);
+    expect(mixer.dispose).not.toHaveBeenCalled();
+    expect(mixer.playing).toBe(true);
+  });
+
+  it("is remembered in a wide window", async () => {
+    visit(A);
+    await row(A);
+    fireEvent.click(toggle());
+    cleanup();
+    visit(A);
+    await row(A);
+    expect(songsAre()).toBe("hidden");
+    fireEvent.click(toggle());
+    cleanup();
+    visit(A);
+    await row(A);
+    expect(songsAre()).toBe("shown");
+  });
+
+  it("stays open in a wide window after a pick and after Escape", async () => {
+    visit(A, B);
+    fireEvent.click(await openButton(B));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(songsAre()).toBe("shown");
+    expect(!!workspace().closest("[inert]")).toBe(false);
+  });
+
+  it("works when the browser keeps no storage", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    });
+    visit(A);
+    await row(A);
+    expect(songsAre()).toBe("shown");
+    fireEvent.click(toggle());
+    expect(songsAre()).toBe("hidden");
+  });
+
+  it("offers the songs next to “Choose a song” while they are hidden", async () => {
+    visit(A, B);
+    await remove(A);
+    expect(screen.queryByRole("button", { name: "Open the library" })).toBeNull();
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole("button", { name: "Open the library" }));
+    expect(songsAre()).toBe("shown");
+    expect(document.activeElement).toBe(await openButton(B));
+  });
+
+  it("is shown while no song is finished, without changing what is remembered", async () => {
+    localStorage.setItem("banana.songs", "hidden");
+    const { poll } = visit(job("a", { status: "running" }));
+    await row(A);
+    expect(songsAre()).toBe("shown");
+    listed = [A];
+    await poll();
+    await waitFor(() => expect(openSongs()).toEqual(["Song A"]));
+    expect(localStorage.getItem("banana.songs")).toBe("hidden");
+  });
+
+  it("says that it is loading, or that the API is down, outside the hidden sidebar", async () => {
+    setWide(false);
+    down = true;
+    visit(A);
+    expect(sidebar().contains(screen.getByText("Loading…"))).toBe(false);
+    expect(sidebar().contains(await screen.findByRole("alert"))).toBe(false);
+    expect(songsAre()).toBe("hidden");
+  });
+
+  it("counts a failed song as seen only once its error is shown", async () => {
+    // Split still shows the song's error if it hasn't been seen.
+    localStorage.setItem("banana.songs", "hidden");
+    const { poll } = visit(A, job("b", { status: "running" }));
+    await row(B);
+    listed = [A, job("b", { status: "failed", error: "Broken." })];
+    await poll();
+    await screen.findByText("Broken.");
+    fireEvent.click(screen.getByRole("link", { name: "Split" }));
+    expect(await screen.findByText("Broken.", { selector: "[role=alert], [role=alert] *" })).toBeTruthy();
+  });
+
+  describe("in a narrow window", () => {
+    beforeEach(() => setWide(false));
+
+    it("starts hidden, whatever was remembered, and isn't remembered", async () => {
+      localStorage.setItem("banana.songs", "shown");
+      visit(A);
+      await row(A);
+      expect(songsAre()).toBe("hidden");
+      fireEvent.click(toggle());
+      expect(songsAre()).toBe("shown");
+      cleanup();
+      visit(A);
+      await row(A);
+      expect(songsAre()).toBe("hidden");
+      expect(localStorage.getItem("banana.songs")).toBe("shown");
+    });
+
+    it("covers the workspace, which can't be used meanwhile", async () => {
+      visit(A);
+      await row(A);
+      expect(!!workspace().closest("[inert]")).toBe(false);
+      fireEvent.click(toggle());
+      expect(!!workspace().closest("[inert]")).toBe(true);
+    });
+
+    it("closes when a song is picked, with the focus on its title", async () => {
+      visit(A, B);
+      await row(A);
+      fireEvent.click(toggle());
+      fireEvent.click(await openButton(B));
+      expect(songsAre()).toBe("hidden");
+      expect(openSongs()).toEqual(["Song B"]);
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Song B/ }));
+    });
+
+    it("closes when the open song is picked again, and keeps it playing", async () => {
+      visit(A, B);
+      await row(A);
+      fireEvent.click(toggle());
+      fireEvent.click(await openButton(A));
+      expect(songsAre()).toBe("hidden");
+      expect(FakeMixer.made).toHaveLength(1);
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Song A/ }));
+    });
+
+    it.each([
+      ["Escape", () => fireEvent.keyDown(document.activeElement!, { key: "Escape" })],
+      ["a click beside it", () => fireEvent.click(document.querySelector("[data-backdrop]")!)],
+    ])("closes with %s, with the focus back on the button", async (_, close) => {
+      visit(A, B);
+      await row(A);
+      fireEvent.click(toggle());
+      (await openButton(B)).focus();
+      close();
+      expect(songsAre()).toBe("hidden");
+      expect(document.activeElement).toBe(toggle());
+    });
+
+    it("stays open when Escape closes the delete question", async () => {
+      visit(A, B);
+      await row(A);
+      fireEvent.click(toggle());
+      fireEvent.click(deleteButton(B));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(songsAre()).toBe("shown");
+    });
+
+    it("stays open after a delete, with the focus on the next song", async () => {
+      visit(A, B, C);
+      await row(A);
+      fireEvent.click(toggle());
+      await remove(B);
+      expect(songsAre()).toBe("shown");
+      expect(document.activeElement).toBe(await openButton(C));
+    });
+
+    it("is shown while no song is finished", async () => {
+      visit(job("a", { status: "queued" }));
+      await row(A);
+      expect(songsAre()).toBe("shown");
+    });
+
+    it("hides when the window gets narrow, and comes back when it gets wide", async () => {
+      setWide(true);
+      visit(A);
+      const button = await openButton(A);
+      expect(songsAre()).toBe("shown");
+      button.focus();
+      setWide(false);
+      expect(songsAre()).toBe("hidden");
+      expect(document.activeElement).toBe(toggle());
+      setWide(true);
+      expect(songsAre()).toBe("shown");
+    });
   });
 });
 
@@ -317,7 +522,7 @@ describe("Deleting songs", () => {
     visit(A);
     await remove(A);
     expect(screen.getByText(/Nothing here yet/)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(document.activeElement).toBe(libraryHeading());
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

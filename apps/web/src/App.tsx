@@ -50,13 +50,14 @@ export function App() {
   const toTop = useCallback(() => window.scrollTo(0, 0), []);
 
   return (
-    <div className="relative isolate min-h-screen">
+    // A page marked `data-full-height` gets what the nav leaves of the window, and scrolls by itself.
+    <div className="relative isolate min-h-screen has-data-full-height:flex has-data-full-height:h-dvh has-data-full-height:min-h-0 has-data-full-height:flex-col">
       {/* A faint lamp-like amber glow in the top-right corner, behind the nav and page. */}
       <div aria-hidden="true" className="absolute inset-x-0 top-0 -z-10 h-[min(900px,100vh)]" style={{ background: GLOW }} />
       <header className="px-[clamp(22px,4vw,56px)] pt-9">
         <Nav path={path} apiOnline={apiOnline} busy={running} />
       </header>
-      <main>
+      <main className="has-data-full-height:min-h-0 has-data-full-height:flex-1 has-data-full-height:pt-6">
         <Fade id={path} onSwap={toTop}>
           {page()}
         </Fade>
