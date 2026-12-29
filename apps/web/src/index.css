@@ -16,6 +16,8 @@
   --font-sans: "Jost Variable", "Futura", "Helvetica Neue", Arial, sans-serif;
   /* The navigation bar and the Library share this width. */
   --container-page: 1100px;
+  /* The Library's sidebar. Starts less abruptly than Tailwind's `ease-out`. */
+  --ease-gentle: cubic-bezier(0, 0, 0.58, 1);
 }
 
 @layer base {

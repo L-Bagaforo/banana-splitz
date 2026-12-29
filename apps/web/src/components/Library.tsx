@@ -4,7 +4,6 @@ import { flushSync } from "react-dom";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { countSongs, songDetail, songTitle, statusText } from "@/lib/format";
-import { useSongSidebar } from "@/lib/useSongSidebar";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { API_UNREACHABLE, ErrorText } from "./ErrorText";
@@ -32,9 +31,14 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
   const selected = finished.find((j) => j.id === open);
 
   // Without a finished song there is no workspace, only what the list says.
-  const sidebar = useSongSidebar(!!jobs && finished.length === 0);
-  /** In a narrow window the sidebar covers the workspace. */
-  const covers = sidebar.open && !sidebar.wide;
+  const needed = !!jobs && finished.length === 0;
+  /** Whether the sidebar is shown, over the workspace. It opens by itself while it is all there is to see. */
+  const [browsing, setBrowsing] = useState(needed);
+  const [lastNeeded, setLastNeeded] = useState(needed);
+  if (lastNeeded !== needed) {
+    setLastNeeded(needed);
+    if (needed) setBrowsing(true);
+  }
   const aside = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const ids = useId();
@@ -44,24 +48,24 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
   const select = (id: string) => {
     flushSync(() => {
       setOpen(id);
-      if (covers) sidebar.show(false);
+      setBrowsing(false);
     });
     workspace.current!.scrollTop = 0;
     songHeading.current?.focus({ preventScroll: true });
   };
   const uncover = () => {
-    flushSync(() => sidebar.show(false));
+    flushSync(() => setBrowsing(false));
     toggle.current?.focus();
   };
   const browse = () => {
-    flushSync(() => sidebar.show(true));
+    flushSync(() => setBrowsing(true));
     // The button for this is gone now, so the keyboard goes on in the list.
     songButton(first?.id)?.focus();
   };
-  // However the sidebar closes, such as in a window that gets narrow, the focus doesn't stay in it.
+  // However the sidebar closes, the focus doesn't stay in it.
   useLayoutEffect(() => {
-    if (!sidebar.open && aside.current?.contains(document.activeElement)) toggle.current?.focus();
-  }, [sidebar.open]);
+    if (!browsing && aside.current?.contains(document.activeElement)) toggle.current?.focus();
+  }, [browsing]);
 
   // The song to delete. It stays here after the box closes, which still shows its title while fading out.
   const [target, setTarget] = useState<Job | null>(null);
@@ -97,7 +101,7 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
 
   // Escape in the delete box only closes the box.
   useEffect(() => {
-    if (!covers || asking) return;
+    if (!browsing || asking) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") uncover();
     };
@@ -106,7 +110,7 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
   });
 
   // Songs whose stems or error are on screen here.
-  const seen = jobs?.filter((j) => (j.status === "failed" && sidebar.open) || j.id === selected?.id).map((j) => j.id).join(" ");
+  const seen = jobs?.filter((j) => (j.status === "failed" && browsing) || j.id === selected?.id).map((j) => j.id).join(" ");
   useEffect(() => {
     if (seen) onSeen(seen.split(" "));
   }, [seen, onSeen]);
@@ -119,12 +123,12 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
       <button
         ref={toggle}
         type="button"
-        aria-label={sidebar.open ? "Hide songs" : "Show songs"}
-        title={sidebar.open ? "Hide songs" : "Show songs"}
-        aria-expanded={sidebar.open}
+        aria-label={browsing ? "Hide songs" : "Show songs"}
+        title={browsing ? "Hide songs" : "Show songs"}
+        aria-expanded={browsing}
         aria-controls={`${ids}-songs`}
         className={cn(quiet, "absolute top-2 left-3 z-30 grid size-10 place-items-center")}
-        onClick={() => sidebar.show(!sidebar.open)}
+        onClick={() => setBrowsing(!browsing)}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true" className={cn(icon, "size-5 stroke-1")}>
           <path d="M1.5 2.5h13v11h-13zM6 2.5v11" />
@@ -135,15 +139,21 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
         ref={aside}
         id={`${ids}-songs`}
         aria-labelledby={`${ids}-heading`}
-        inert={!sidebar.open}
+        inert={!browsing}
         className={cn(
-          "z-20 flex w-75 shrink-0 flex-col border-r border-ink/18 duration-250 ease-out motion-reduce:transition-none max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:bg-bg",
+          "absolute inset-y-0 left-0 z-20 flex w-75 flex-col border-r border-ink/18 bg-bg duration-250 ease-gentle motion-reduce:transition-none",
           // Only closing waits with the visibility: a hidden list couldn't take the focus while it opens.
-          sidebar.open ? "transition-[margin]" : "invisible -ml-75 transition-[margin,visibility]",
+          browsing ? "transition-[translate]" : "invisible -translate-x-full transition-[translate,visibility]",
         )}
       >
         <div className="mx-5.5 flex h-14 shrink-0 items-center border-b border-ink/40 pl-8.5">
-          <h2 ref={heading} id={`${ids}-heading`} tabIndex={-1} className="font-serif text-xl whitespace-nowrap">
+          {/* Faint or gone while it slides through the button: it comes in last and goes first. */}
+          <h2
+            ref={heading}
+            id={`${ids}-heading`}
+            tabIndex={-1}
+            className={cn("font-serif text-xl whitespace-nowrap transition-opacity ease-gentle motion-reduce:transition-none", browsing ? "delay-150 duration-100" : "opacity-0 duration-75")}
+          >
             Library {jobs && <em className="text-ink/62">— {countSongs(jobs.length)}</em>}
           </h2>
         </div>
@@ -170,12 +180,12 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
       <div
         data-backdrop
         aria-hidden="true"
-        className={cn("absolute inset-0 z-10 bg-bg/70 transition-opacity duration-250 ease-out motion-reduce:transition-none lg:hidden", !covers && "pointer-events-none opacity-0")}
+        className={cn("absolute inset-0 z-10 bg-bg/70 transition-opacity duration-250 ease-gentle motion-reduce:transition-none", !browsing && "pointer-events-none opacity-0")}
         onClick={uncover}
       />
 
       {/* The space at the top is for the button, so nothing scrolls under it. What scrolls away fades out there. */}
-      <div className="min-w-0 flex-1 pt-14" inert={covers}>
+      <div className="min-w-0 flex-1 pt-14" inert={browsing}>
         <div ref={workspace} data-workspace className="scroll-quiet h-full overflow-y-auto mask-[linear-gradient(transparent,black_28px)] px-[clamp(22px,4vw,56px)] pt-7">
           <div className="@container mx-auto max-w-page">
             {selected ? (
@@ -190,7 +200,7 @@ export function Library({ jobs, failed, openFirst, onSeen, onDelete }: Props) {
               finished.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-8 gap-y-5 border-t border-ink/40 pt-7">
                   <p className="font-serif text-[26px]">Choose a song.</p>
-                  {!sidebar.open && (
+                  {!browsing && (
                     <Button variant="outline" size="md" onClick={browse}>
                       Open the library
                     </Button>
