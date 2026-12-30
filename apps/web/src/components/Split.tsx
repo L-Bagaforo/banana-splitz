@@ -38,8 +38,11 @@ export function Split({ search, jobs, jobsFailed, upload, unseen, onPick, onDism
   }, [ended, goTo, onSeen]);
 
   return (
-    <section className="px-[clamp(22px,4vw,56px)] pt-16 pb-24" aria-live="polite">
-      <Fade id={stageId(stage)}>{content()}</Fade>
+    // In the middle of what the nav leaves of the window, as wide as the nav.
+    <section className="flex min-h-[calc(100dvh-6rem)] flex-col justify-center px-[clamp(22px,4vw,56px)] py-10" aria-live="polite">
+      <div className="mx-auto w-full max-w-page">
+        <Fade id={stageId(stage)}>{content()}</Fade>
+      </div>
     </section>
   );
 
@@ -117,7 +120,7 @@ function stageId(stage: SplitStage): string {
 
 /** Every stage is as tall as the drop zone, so the page doesn't jump. */
 function Panel({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-[min(520px,62vh)] flex-col justify-center gap-6">{children}</div>;
+  return <div className="flex min-h-95 flex-col justify-center gap-6">{children}</div>;
 }
 
 function Title({ children }: { children: ReactNode }) {
