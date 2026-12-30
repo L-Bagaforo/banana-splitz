@@ -16,6 +16,8 @@
   --font-sans: "Jost Variable", "Futura", "Helvetica Neue", Arial, sans-serif;
   /* The navigation bar and the Library share this width. */
   --container-page: 1100px;
+  /* The Library's sidebar. Starts less abruptly than Tailwind's `ease-out`. */
+  --ease-gentle: cubic-bezier(0, 0, 0.58, 1);
 }
 
 @layer base {
@@ -44,6 +46,15 @@
   font-size: 11px;
   letter-spacing: 0.28em;
   text-transform: uppercase;
+}
+
+/* Only a mouse, no touch screen as well. */
+@custom-variant mouse-only (@media (hover: hover) and (not (any-pointer: coarse)));
+
+/* The parts of the Library that scroll. */
+@utility scroll-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-ink) 18%, transparent) transparent;
 }
 
 /* components/VolumeSlider.tsx. The handle is upright, like the playhead of the waveforms. */
