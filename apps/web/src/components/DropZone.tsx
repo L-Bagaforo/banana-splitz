@@ -2,6 +2,7 @@ import { ALLOWED_EXTENSIONS, MAX_DURATION_SEC, MAX_UPLOAD_BYTES } from "@banana/
 import { useRef, useState, type DragEvent } from "react";
 import { Arrow, Button } from "@/components/ui/button";
 import { pad2 } from "@/lib/format";
+import { HeroWave } from "./HeroWave";
 
 type Props = { nextSplit: number; onPick: (files: FileList | null) => void };
 
@@ -18,7 +19,7 @@ export function DropZone({ nextSplit, onPick }: Props) {
 
   return (
     <div
-      className={`flex min-h-[min(520px,62vh)] flex-col justify-between gap-10 border p-[clamp(22px,3vw,40px)] transition-colors duration-250 ${dragging ? "border-ink bg-ink/3" : "border-ink/40"}`}
+      className={`flex min-h-95 flex-col justify-between gap-10 border p-[clamp(22px,3vw,40px)] transition-colors duration-250 ${dragging ? "border-ink bg-ink/3" : "border-ink/40"}`}
       onDragEnter={(e) => {
         if (!hasFiles(e)) return;
         depth.current += 1;
@@ -61,6 +62,9 @@ export function DropZone({ nextSplit, onPick }: Props) {
           </>
         )}
       </h1>
+      <div className="h-24">
+        <HeroWave raised={dragging} />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-x-7 gap-y-5">
         <span className="label leading-relaxed text-ink/62">{dragging ? "One song at a time" : LIMITS}</span>
         <Button variant="outline" size="lg" onClick={() => input.current?.click()}>
